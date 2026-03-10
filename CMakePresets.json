@@ -1,0 +1,239 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 21,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "packetrf-rfbb-a-debug",
+      "displayName": "PacketRF RFBB-A Debug",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-packetrf-rfbb-a-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "PICO_BOARD": "uartcz_rf_baseboard_reva",
+        "PICO_PLATFORM": "rp2350",
+        "PICO_FLASH_SIZE_BYTES": "16777216",
+        "PICO_NO_PICOTOOL": "1",
+        "LOG_LEVEL": "INFO",
+        "FW_DEBUG_RELEASE_OPTIMIZATION": "ON",
+        "NET_ENABLE_LWIP": "ON",
+        "NET_ENABLE_PPPOS": "OFF",
+        "NET_ENABLE_USB_NCM": "ON",
+        "NET_ENABLE_W5500": "ON",
+        "NPR_RADIO_REQUESTED_IP_SIZE": "2",
+        "FW_FREERTOS_CORES": "2",
+        "FW_FREERTOS_HEAP_SIZE_BYTES": "262144",
+        "NET_PPPOS_DUAL_CDC": "OFF",
+        "USB_RESET_VIA_BAUD": "OFF",
+        "USB_RESET_VIA_VENDOR_IF": "ON",
+        "FW_ENABLE_DOCS": "OFF"
+      }
+    },
+    {
+      "name": "packetrf-rfbb-a-release",
+      "displayName": "PacketRF RFBB-A Release",
+      "inherits": "packetrf-rfbb-a-debug",
+      "binaryDir": "${sourceDir}/build-packetrf-rfbb-a-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "FW_DEBUG_RELEASE_OPTIMIZATION": "OFF",
+        "LOG_LEVEL": "WARNING",
+        "USB_RESET_VIA_VENDOR_IF": "OFF",
+        "USB_RESET_COMMANDS_ENABLED": "OFF"
+      }
+    },
+    {
+      "name": "packetrf-pico2-debug",
+      "displayName": "PacketRF Pico2 Debug",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-packetrf-pico2-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "PICO_BOARD": "rpi_pico2",
+        "PICO_PLATFORM": "rp2350",
+        "PICO_FLASH_SIZE_BYTES": "4194304",
+        "PICO_NO_PICOTOOL": "1",
+        "LOG_LEVEL": "INFO",
+        "FW_DEBUG_RELEASE_OPTIMIZATION": "ON",
+        "NET_ENABLE_LWIP": "ON",
+        "NET_ENABLE_PPPOS": "OFF",
+        "NET_ENABLE_USB_NCM": "ON",
+        "NET_ENABLE_W5500": "ON",
+        "NPR_RADIO_REQUESTED_IP_SIZE": "2",
+        "FW_FREERTOS_CORES": "2",
+        "FW_FREERTOS_HEAP_SIZE_BYTES": "262144",
+        "NET_PPPOS_DUAL_CDC": "OFF",
+        "USB_RESET_VIA_BAUD": "OFF",
+        "USB_RESET_VIA_VENDOR_IF": "ON",
+        "FW_ENABLE_DOCS": "OFF"
+      }
+    },
+    {
+      "name": "packetrf-pico2-release",
+      "displayName": "PacketRF Pico2 Release",
+      "inherits": "packetrf-pico2-debug",
+      "binaryDir": "${sourceDir}/build-packetrf-pico2-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "FW_DEBUG_RELEASE_OPTIMIZATION": "OFF",
+        "LOG_LEVEL": "WARNING",
+        "USB_RESET_VIA_VENDOR_IF": "OFF",
+        "USB_RESET_COMMANDS_ENABLED": "OFF"
+      }
+    },
+    {
+      "name": "tests",
+      "displayName": "Tests",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-host-tests",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "FW_HOST_TESTS_ONLY": "ON",
+        "FW_ENABLE_DOCS": "OFF"
+      }
+    },
+    {
+      "name": "docs",
+      "displayName": "Docs",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-host-docs",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "FW_HOST_TESTS_ONLY": "ON",
+        "FW_ENABLE_DOCS": "ON",
+        "FW_DOCS_USE_MCSS_NATIVE": "ON",
+        "FW_DOCS_REQUIRE_MCSS_NATIVE": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "packetrf-rfbb-a-debug",
+      "configurePreset": "packetrf-rfbb-a-debug",
+      "jobs": 8
+    },
+    {
+      "name": "packetrf-rfbb-a-release",
+      "configurePreset": "packetrf-rfbb-a-release",
+      "jobs": 8
+    },
+    {
+      "name": "packetrf-pico2-debug",
+      "configurePreset": "packetrf-pico2-debug",
+      "jobs": 8
+    },
+    {
+      "name": "packetrf-pico2-release",
+      "configurePreset": "packetrf-pico2-release",
+      "jobs": 8
+    },
+    {
+      "name": "tests",
+      "configurePreset": "tests",
+      "jobs": 8
+    },
+    {
+      "name": "docs",
+      "configurePreset": "docs",
+      "targets": [
+        "docs"
+      ]
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "tests",
+      "configurePreset": "tests",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ],
+  "workflowPresets": [
+    {
+      "name": "tests",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "tests"
+        },
+        {
+          "type": "build",
+          "name": "tests"
+        },
+        {
+          "type": "test",
+          "name": "tests"
+        }
+      ]
+    },
+    {
+      "name": "packetrf-rfbb-a-debug",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "packetrf-rfbb-a-debug"
+        },
+        {
+          "type": "build",
+          "name": "packetrf-rfbb-a-debug"
+        }
+      ]
+    },
+    {
+      "name": "packetrf-rfbb-a-release",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "packetrf-rfbb-a-release"
+        },
+        {
+          "type": "build",
+          "name": "packetrf-rfbb-a-release"
+        }
+      ]
+    },
+    {
+      "name": "packetrf-pico2-debug",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "packetrf-pico2-debug"
+        },
+        {
+          "type": "build",
+          "name": "packetrf-pico2-debug"
+        }
+      ]
+    },
+    {
+      "name": "packetrf-pico2-release",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "packetrf-pico2-release"
+        },
+        {
+          "type": "build",
+          "name": "packetrf-pico2-release"
+        }
+      ]
+    },
+    {
+      "name": "docs",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "docs"
+        },
+        {
+          "type": "build",
+          "name": "docs"
+        }
+      ]
+    }
+  ]
+}

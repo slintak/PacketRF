@@ -1,0 +1,461 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+      - dev
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+jobs:
+  host-tests:
+    name: Host Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Run host tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/host-tests
+          make test 2>&1 | tee artifacts/host-tests/ctest-output.txt
+
+      - name: Check NPR dependency directions
+        run: python3 tools/analyze_npr_deps.py --root src/npr --check
+
+      - name: Publish host test summary
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          output_file="artifacts/host-tests/ctest-output.txt"
+          total="$(grep -Eo '[0-9]+% tests passed, 0 tests failed out of [0-9]+' "$output_file" | tail -n1 | grep -Eo '[0-9]+$' || true)"
+          passed="$(grep -Ec '^.*Test +#[0-9]+: .*Passed' "$output_file" || true)"
+          {
+            echo "## Host C++ Tests"
+            echo
+            echo "- Preset: \`tests\`"
+            echo "- Passed tests: ${passed:-0}"
+            echo "- Total tests: ${total:-unknown}"
+            echo
+            echo "<details><summary>Last ctest lines</summary>"
+            echo
+            echo '```text'
+            tail -n 40 "$output_file" || true
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  python-tests:
+    name: Python Mgmt Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+
+      - name: Run mgmt unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/python-tests
+          make test-mgmt 2>&1 | tee artifacts/python-tests/pytest-output.txt
+
+      - name: Publish Python test summary
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          output_file="artifacts/python-tests/pytest-output.txt"
+          result_line="$(grep -E '([0-9]+ passed|failed|error)' "$output_file" | tail -n1 || true)"
+          total="$(echo "$result_line" | grep -Eo '[0-9]+ passed' | grep -Eo '[0-9]+' || true)"
+          {
+            echo "## Python Mgmt Tests"
+            echo
+            echo "- Test count: ${total:-unknown}"
+            echo "- Result: ${result_line:-unknown}"
+            echo
+            echo "<details><summary>Last pytest lines</summary>"
+            echo
+            echo '```text'
+            tail -n 40 "$output_file" || true
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  mgmt-package:
+    name: Mgmt Package Build
+    runs-on: ubuntu-latest
+    needs:
+      - host-tests
+      - python-tests
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+
+      - name: Build mgmt wheel and sdist
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/mgmt-package
+          uv build --project tools/mgmt --out-dir artifacts/mgmt-package
+          ls -lh artifacts/mgmt-package
+
+      - name: Sanity install built wheel
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m venv .venv-mgmt-wheel-test
+          . .venv-mgmt-wheel-test/bin/activate
+          python -m pip install --upgrade pip
+          python -m pip install artifacts/mgmt-package/*.whl
+          prf-mgmt --help >/dev/null
+
+      - name: Publish mgmt package summary
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "## Mgmt Package Build"
+            echo
+            echo "- Output files:"
+            echo
+            echo '```text'
+            ls -1 artifacts/mgmt-package || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload mgmt package artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mgmt-package
+          path: artifacts/mgmt-package
+
+  firmware-build:
+    name: Firmware Build (${{ matrix.variant }})
+    runs-on: ubuntu-latest
+    needs:
+      - host-tests
+      - python-tests
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - variant: rfbb-a-release
+            preset: packetrf-rfbb-a-release
+            build_dir: build-packetrf-rfbb-a-release
+          - variant: pico2-release
+            preset: packetrf-pico2-release
+            build_dir: build-packetrf-pico2-release
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Restore APT package cache
+        uses: actions/cache@v5
+        with:
+          path: /tmp/apt-cache
+          key: ${{ runner.os }}-apt-arm-none-eabi-v1
+
+      - name: Restore Pico picotool build cache
+        uses: actions/cache@v5
+        with:
+          path: /tmp/picotool-sdk-cache
+          key: ${{ runner.os }}-pico-picotool-2.1.1-v1
+
+      - name: Install firmware build toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /tmp/apt-cache/archives/partial
+          sudo apt-get -o Dir::Cache::archives="/tmp/apt-cache/archives" update
+          sudo apt-get -o Dir::Cache::archives="/tmp/apt-cache/archives" install -y \
+            ninja-build \
+            gcc-arm-none-eabi \
+            libnewlib-arm-none-eabi \
+            libstdc++-arm-none-eabi-newlib
+          # Cache archive is created by sudo/apt. Hand ownership back to runner
+          # so actions/cache can tar it in post-job without permission failures.
+          sudo chown -R "$USER":"$USER" /tmp/apt-cache || true
+
+      - name: Configure firmware (${{ matrix.preset }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/picotool-sdk-cache
+          PICOTOOL_FETCH_FROM_GIT_PATH=/tmp/picotool-sdk-cache \
+            cmake --preset ${{ matrix.preset }} -DLOG_LEVEL=WARNING -DPICO_NO_PICOTOOL=0
+
+      - name: Build firmware (${{ matrix.preset }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/firmware/${{ matrix.variant }}
+          mkdir -p artifacts/logs
+          cmake --build --preset ${{ matrix.preset }} --target packetrf_fw -j4 2>&1 | tee artifacts/logs/${{ matrix.variant }}-build-output.txt
+
+      - name: Collect firmware outputs (${{ matrix.variant }})
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          out_dir="artifacts/firmware/${{ matrix.variant }}"
+          src_dir="${{ matrix.build_dir }}/src"
+
+          if [ -f "${src_dir}/packetrf_fw.elf" ]; then cp "${src_dir}/packetrf_fw.elf" "${out_dir}/packetrf_fw.elf"; fi
+          if [ -f "${src_dir}/packetrf_fw.bin" ]; then cp "${src_dir}/packetrf_fw.bin" "${out_dir}/packetrf_fw.bin"; fi
+          if [ -f "${src_dir}/packetrf_fw.uf2" ]; then cp "${src_dir}/packetrf_fw.uf2" "${out_dir}/packetrf_fw.uf2"; fi
+          if [ -f "${src_dir}/packetrf_fw-report.txt" ]; then cp "${src_dir}/packetrf_fw-report.txt" "${out_dir}/report.txt"; fi
+
+      - name: Validate required firmware outputs (${{ matrix.variant }})
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          out_dir="artifacts/firmware/${{ matrix.variant }}"
+          missing=0
+          for required in packetrf_fw.elf packetrf_fw.bin packetrf_fw.uf2 report.txt; do
+            if [ ! -f "${out_dir}/${required}" ]; then
+              echo "Missing required artifact: ${out_dir}/${required}"
+              missing=1
+            fi
+          done
+          if [ "${missing}" -ne 0 ]; then
+            exit 1
+          fi
+
+      - name: Publish firmware build summary (${{ matrix.variant }})
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          out_dir="artifacts/firmware/${{ matrix.variant }}"
+          log_file="artifacts/logs/${{ matrix.variant }}-build-output.txt"
+          {
+            echo "## Firmware Build: ${{ matrix.variant }}"
+            echo
+            if [ -f "${out_dir}/report.txt" ]; then
+              echo '```text'
+              cat "${out_dir}/report.txt"
+              echo '```'
+            else
+              echo "Firmware size report was not generated."
+            fi
+            echo
+            echo "<details><summary>Last build lines</summary>"
+            echo
+            echo '```text'
+            tail -n 40 "${log_file}" || true
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload firmware artifacts (${{ matrix.variant }})
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: firmware-build-${{ matrix.variant }}
+          path: artifacts/firmware/${{ matrix.variant }}
+
+  firmware-artifacts:
+    name: Package Firmware Artifacts
+    runs-on: ubuntu-latest
+    needs: firmware-build
+
+    steps:
+      - name: Download per-variant firmware artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: firmware-build-*
+          path: artifacts/firmware
+          merge-multiple: false
+
+      - name: Normalize artifact directory layout
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/firmware-build
+          shopt -s nullglob
+          for dir in artifacts/firmware/firmware-build-*; do
+            variant="${dir##*/firmware-build-}"
+            mkdir -p "artifacts/firmware-build/${variant}"
+            cp -f "${dir}/"* "artifacts/firmware-build/${variant}/" || true
+          done
+
+      - name: Upload combined firmware-build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: firmware-build
+          path: artifacts/firmware-build
+
+  cloc-report:
+    name: Code Metrics
+    runs-on: ubuntu-latest
+    needs:
+      - host-tests
+      - python-tests
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Install cloc
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cloc
+
+      - name: Run cloc report
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp_report="$(mktemp)"
+          trap 'rm -f "$tmp_report"' EXIT
+          bash tools/cloc-report.sh . 2>&1 | tee "$tmp_report"
+          mkdir -p artifacts/cloc
+          mv "$tmp_report" artifacts/cloc/cloc-report.txt
+
+      - name: Publish code metrics summary
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="artifacts/cloc/cloc-report.txt"
+          prod_code="$(grep -E '^Production code \(code\)' "$report" | awk '{print $(NF-1)}' || true)"
+          prod_delta="$(grep -E '^Production code \(code\)' "$report" | awk '{print $NF}' || true)"
+          test_code="$(grep -E '^Tests \(code\)' "$report" | awk '{print $(NF-1)}' || true)"
+          test_delta="$(grep -E '^Tests \(code\)' "$report" | awk '{print $NF}' || true)"
+          {
+            echo "## Code Metrics"
+            echo
+            echo "- Production code lines: ${prod_code:-unknown} (${prod_delta:-unknown})"
+            echo "- Test code lines: ${test_code:-unknown} (${test_delta:-unknown})"
+            echo
+            echo "<details><summary>Full cloc report</summary>"
+            echo
+            echo '```text'
+            cat "$report"
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload cloc artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cloc-report
+          path: artifacts/cloc
+
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    needs:
+      - firmware-artifacts
+      - mgmt-package
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+      id-token: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Verify tag commit is on master
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin master --depth=1
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" "origin/master"; then
+            echo "Tag ${GITHUB_REF_NAME} is not on master. Release is allowed only for tags on master."
+            exit 1
+          fi
+
+      - name: Download firmware-build artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: firmware-build
+          path: artifacts/release/firmware-build
+
+      - name: Download mgmt-package artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: mgmt-package
+          path: artifacts/release/mgmt-package
+
+      - name: Prepare release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/release/assets
+          cp -f artifacts/release/mgmt-package/* artifacts/release/assets/
+          for variant_dir in artifacts/release/firmware-build/*; do
+            [ -d "$variant_dir" ] || continue
+            variant="$(basename "$variant_dir")"
+            for suffix in elf bin uf2; do
+              src="${variant_dir}/packetrf_fw.${suffix}"
+              if [ -f "$src" ]; then
+                cp -f "$src" "artifacts/release/assets/packetrf_fw-${variant}.${suffix}"
+              fi
+            done
+            if [ -f "${variant_dir}/report.txt" ]; then
+              cp -f "${variant_dir}/report.txt" "artifacts/release/assets/packetrf_fw-${variant}-report.txt"
+            fi
+          done
+          (
+            cd artifacts/release/assets
+            sha256sum * > SHA256SUMS.txt
+          )
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: artifacts/release/assets/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+
+      - name: Publish mgmt package to PyPI
+        if: vars.PYPI_PUBLISH == 'true'
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: artifacts/release/mgmt-package

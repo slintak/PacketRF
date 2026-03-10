@@ -1,42 +1,24 @@
-# Build directories
+BUILD/
 build/
 build-*/
-out/
-dist/
-
-# CMake
-CMakeCache.txt
-CMakeFiles/
 cmake-build-*/
+*.uf2
+*.elf
+*.bin
+*.map
+*.hex
 compile_commands.json
-CTestTestfile.cmake
-Testing/
-install_manifest.txt
-Makefile
-cmake_install.cmake
+tmp/
 
-# Ninja
-.ninja_deps
-.ninja_log
-
-# Python
-.venv/
-venv/
+# Python caches and local virtualenvs
 __pycache__/
-*.pyc
-*.pyo
-*.pyd
+*.py[cod]
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.venv/
+venv/
 
-# Editors
-.idea/
-.vscode/
-*.swp
-*.swo
-*~
-
-# OS
-.DS_Store
-Thumbs.db
+# Local runtime artifacts
+*.log
+AGENTS.md
