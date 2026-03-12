@@ -1,0 +1,44 @@
+diff --git a/documentation/doxygen.py b/documentation/doxygen.py
+index 008c197e..655bf6f3 100755
+--- a/documentation/doxygen.py
++++ b/documentation/doxygen.py
+@@ -2167,7 +2167,10 @@ def parse_func(state: State, element: ET.Element):
+         func.prefix += 'static '
+     # Extract additional C++11 stuff from the signature. Order matters, going
+     # from the keywords that can be rightmost to the leftmost.
+-    signature: str = element.find('argsstring').text
++    _argsstring = element.find('argsstring')
++    # Some Doxygen versions emit empty <argsstring/> for selected declarations.
++    # Keep parser resilient and treat missing signature text as empty.
++    signature: str = _argsstring.text if _argsstring is not None and _argsstring.text is not None else ''
+     if signature.endswith('=default'):
+         signature = signature[:-8]
+         func.is_defaulted = True
+@@ -2218,7 +2221,12 @@ def parse_func(state: State, element: ET.Element):
+     if 'noexceptexpression' in element.attrib:
+         func.is_conditional_noexcept = True
+     # Put the rest (const, volatile, ...) into a suffix
+-    func.suffix = html.escape(signature[signature.rindex(')') + 1:].strip())
++    if ')' in signature:
++        func.suffix = html.escape(signature[signature.rindex(')') + 1:].strip())
++    else:
++        # Keep parser tolerant to malformed or empty signatures produced by
++        # selected Doxygen edge cases.
++        func.suffix = ''
+     if func.suffix: func.suffix = ' ' + func.suffix
+     # Protected / private makes no sense for friend functions
+     if element.attrib['kind'] != 'friend':
+@@ -3388,7 +3396,12 @@ def parse_xml(state: State, xml: str):
+                     # classes written as `friend Foo;`, those are parsed as
+                     # variables (ugh). Since Doxygen 1.9 the `friend ` prefix
+                     # is omitted.
+-                    if memberdef.find('type').text in ['class', 'struct', 'union', 'friend class', 'friend struct', 'friend union']:
++                    member_type = memberdef.findtext('type') or ''
++                    member_definition = memberdef.findtext('definition') or ''
++                    if member_type in ['class', 'struct', 'union', 'friend class', 'friend struct', 'friend union'] or \
++                       member_definition.startswith('friend class ') or \
++                       member_definition.startswith('friend struct ') or \
++                       member_definition.startswith('friend union '):
+                         # Print a warning in case these are documented
+                         if (''.join(memberdef.find('briefdescription').itertext()).strip() or ''.join(memberdef.find('detaileddescription').itertext()).strip()):
+                             logging.warning("{}: doxygen is unable to cross-link {}, ignoring, sorry".format(state.current, memberdef.find('definition').text))

@@ -1,0 +1,75 @@
+--- a/src/core/netif.c
++++ b/src/core/netif.c
+@@ -116,6 +116,9 @@
+ 
+ #define netif_index_to_num(index)   ((index) - 1)
+ static u8_t netif_num;
++#if !LWIP_SINGLE_NETIF
++static u8_t netif_auto_num;
++#endif /* !LWIP_SINGLE_NETIF */
+ 
+ #if LWIP_NUM_NETIF_CLIENT_DATA > 0
+ static u8_t netif_client_id;
+@@ -362,7 +365,12 @@
+ 
+   /* remember netif specific state information data */
+   netif->state = state;
++#if !LWIP_SINGLE_NETIF
++  netif_auto_num = netif_num;
++  netif->num = netif_auto_num;
++#else
+   netif->num = netif_num;
++#endif /* !LWIP_SINGLE_NETIF */
+   netif->input = input;
+ 
+ #if LWIP_ACD
+@@ -401,23 +409,35 @@
+      This algorithm is O(n^2), but that should be OK for lwIP.
+      */
+   {
+-    struct netif *netif2;
+-    int num_netifs;
+-    do {
+-      if (netif->num == 255) {
+-        netif->num = 0;
+-      }
+-      num_netifs = 0;
+-      for (netif2 = netif_list; netif2 != NULL; netif2 = netif2->next) {
+-        LWIP_ASSERT("netif already added", netif2 != netif);
++    struct netif *it;
++    int num_netifs = 0;
++    if (netif->num == netif_auto_num) {
++      do {
++        if (netif->num == 255) {
++          netif->num = 0;
++        }
++        num_netifs = 0;
++        for (it = netif_list; it != NULL; it = it->next) {
++          LWIP_ASSERT("netif already added", it != netif);
++          num_netifs++;
++          LWIP_ASSERT("too many netifs, max. supported number is 255", num_netifs <= 255);
++          if (it->num == netif->num) {
++            netif->num++;
++            break;
++          }
++        }
++      } while (it != NULL);
++    } else {
++      for (it = netif_list; it != NULL; it = it->next) {
++        LWIP_ASSERT("netif already added", it != netif);
+         num_netifs++;
+         LWIP_ASSERT("too many netifs, max. supported number is 255", num_netifs <= 255);
+-        if (netif2->num == netif->num) {
+-          netif->num++;
+-          break;
+-        }
++        LWIP_ERROR("duplicate explicit netif num", it->num != netif->num, return NULL);
+       }
+-    } while (netif2 != NULL);
++      /* Keep auto-number seed aligned to explicit number.
++         The common post-add increment below advances it exactly once. */
++      netif_num = netif->num;
++    }
+   }
+   if (netif->num == 254) {
+     netif_num = 0;

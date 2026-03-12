@@ -1,0 +1,54 @@
+--- a/src/core/ipv4/ip4.c
++++ b/src/core/ipv4/ip4.c
+@@ -128,11 +128,21 @@ struct netif *
+ ip4_route_src(const ip4_addr_t *src, const ip4_addr_t *dest)
+ {
+   if (src != NULL) {
++    int used_policy_hook = 0;
+     /* when src==NULL, the hook is called from ip4_route(dest) */
+     struct netif *netif = LWIP_HOOK_IP4_ROUTE_SRC(src, dest);
+     if (netif != NULL) {
++      used_policy_hook = 1;
++#ifdef LWIP_HOOK_IP4_ROUTE_RESULT
++      LWIP_HOOK_IP4_ROUTE_RESULT(src, dest, netif, used_policy_hook);
++#endif /* LWIP_HOOK_IP4_ROUTE_RESULT */
+       return netif;
+     }
++    netif = ip4_route(dest);
++#ifdef LWIP_HOOK_IP4_ROUTE_RESULT
++    LWIP_HOOK_IP4_ROUTE_RESULT(src, dest, netif, used_policy_hook);
++#endif /* LWIP_HOOK_IP4_ROUTE_RESULT */
++    return netif;
+   }
+   return ip4_route(dest);
+ }
+@@ -302,17 +312,26 @@ ip4_forward(struct pbuf *p, struct ip_hdr *iphdr, struct netif *inp)
+   /* Find network interface where to forward this IP packet to. */
+   netif = ip4_route_src(ip4_current_src_addr(), ip4_current_dest_addr());
++#ifdef LWIP_HOOK_IP4_FORWARD_OUT
++  /* Optional policy hook used by firmware to override forwarding egress
++   * netif (for example etX<->npX transit) while preserving lwIP checks. */
++  netif = LWIP_HOOK_IP4_FORWARD_OUT(ip4_current_src_addr(), ip4_current_dest_addr(), inp, netif);
++#endif /* LWIP_HOOK_IP4_FORWARD_OUT */
+   if (netif == NULL) {
+     LWIP_DEBUGF(IP_DEBUG, ("ip4_forward: no forwarding route for %"U16_F".%"U16_F".%"U16_F".%"U16_F" found\n",
+                            ip4_addr1_16(ip4_current_dest_addr()), ip4_addr2_16(ip4_current_dest_addr()),
+                            ip4_addr3_16(ip4_current_dest_addr()), ip4_addr4_16(ip4_current_dest_addr())));
++#ifdef LWIP_HOOK_IP4_FORWARD_DROP
++    /* Optional diagnostics hook. Firmware may disable it in release builds. */
++    LWIP_HOOK_IP4_FORWARD_DROP(ip4_current_src_addr(), ip4_current_dest_addr(), inp, netif, "no_route");
++#endif /* LWIP_HOOK_IP4_FORWARD_DROP */
+     /* @todo: send ICMP_DUR_NET? */
+     goto return_noroute;
+   }
+ #if !IP_FORWARD_ALLOW_TX_ON_RX_NETIF
+   /* Do not forward packets onto the same network interface on which
+    * they arrived. */
+   if (netif == inp) {
+     LWIP_DEBUGF(IP_DEBUG, ("ip4_forward: not bouncing packets back on incoming interface.\n"));
++#ifdef LWIP_HOOK_IP4_FORWARD_DROP
++    LWIP_HOOK_IP4_FORWARD_DROP(ip4_current_src_addr(), ip4_current_dest_addr(), inp, netif, "tx_on_rx_netif");
++#endif /* LWIP_HOOK_IP4_FORWARD_DROP */
+     goto return_noroute;
+   }
+ #endif /* IP_FORWARD_ALLOW_TX_ON_RX_NETIF */
