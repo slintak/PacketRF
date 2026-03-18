@@ -1,0 +1,87 @@
+set(USB_RESET_VIA_BAUD OFF CACHE BOOL "Allow entering BOOTSEL by changing USB CDC baud rate")
+set(USB_RESET_VIA_VENDOR_IF ON CACHE BOOL "Allow entering BOOTSEL via vendor USB interface")
+set(USB_RESET_COMMANDS_ENABLED ON CACHE BOOL "Enable USB-triggered reset commands on the vendor interface")
+
+if (USB_RESET_VIA_BAUD)
+    set(USB_RESET_VIA_BAUD_VALUE 1)
+else()
+    set(USB_RESET_VIA_BAUD_VALUE 0)
+endif()
+
+if (USB_RESET_VIA_VENDOR_IF)
+    set(USB_RESET_VIA_VENDOR_IF_VALUE 1)
+else()
+    set(USB_RESET_VIA_VENDOR_IF_VALUE 0)
+endif()
+
+if (USB_RESET_COMMANDS_ENABLED)
+    set(USB_RESET_TO_BOOTSEL_VALUE 1)
+    set(USB_RESET_TO_FLASH_BOOT_VALUE 1)
+else()
+    set(USB_RESET_TO_BOOTSEL_VALUE 0)
+    set(USB_RESET_TO_FLASH_BOOT_VALUE 0)
+endif()
+
+# Treat CDC as connected when USB is configured; this avoids DTR-gated startup/log delays.
+set(STDIO_USB_CONNECTION_WITHOUT_DTR_VALUE 1)
+
+set(TUSB_CONFIG_FILE_VALUE "\"tusb_config.h\"")
+set(STDIO_USB_USE_DEFAULT_DESCRIPTORS_VALUE 1)
+if ((NET_ENABLE_PPPOS AND NET_PPPOS_DUAL_CDC) OR NET_ENABLE_USB_NCM)
+    set(TUSB_CONFIG_FILE_VALUE "\"hal/usb/npr_tusb_config.h\"")
+    set(STDIO_USB_USE_DEFAULT_DESCRIPTORS_VALUE 0)
+endif()
+
+set(STDIO_USB_IRQ_BACKGROUND_TASK_VALUE 1)
+if (NET_ENABLE_PPPOS)
+    # PPP runtime pumps TinyUSB explicitly from its own task.
+    set(STDIO_USB_IRQ_BACKGROUND_TASK_VALUE 0)
+endif()
+
+target_compile_definitions(packetrf_fw
+    PRIVATE
+        CFG_TUSB_CONFIG_FILE=${TUSB_CONFIG_FILE_VALUE}
+        PICO_STDIO_USB_ENABLE_RESET_VIA_BAUD_RATE=${USB_RESET_VIA_BAUD_VALUE}
+        PICO_STDIO_USB_ENABLE_RESET_VIA_VENDOR_INTERFACE=${USB_RESET_VIA_VENDOR_IF_VALUE}
+        PICO_STDIO_USB_RESET_INTERFACE_SUPPORT_RESET_TO_BOOTSEL=${USB_RESET_TO_BOOTSEL_VALUE}
+        PICO_STDIO_USB_RESET_INTERFACE_SUPPORT_RESET_TO_FLASH_BOOT=${USB_RESET_TO_FLASH_BOOT_VALUE}
+        PICO_STDIO_USB_RESET_INTERFACE_SUPPORT_MS_OS_20_DESCRIPTOR=0
+        PICO_STDIO_USB_CONNECTION_WITHOUT_DTR=${STDIO_USB_CONNECTION_WITHOUT_DTR_VALUE}
+        PICO_STDIO_USB_USE_DEFAULT_DESCRIPTORS=${STDIO_USB_USE_DEFAULT_DESCRIPTORS_VALUE}
+        PICO_STDIO_USB_ENABLE_IRQ_BACKGROUND_TASK=${STDIO_USB_IRQ_BACKGROUND_TASK_VALUE}
+)
+
+target_include_directories(packetrf_fw
+    PRIVATE
+        ${CMAKE_CURRENT_LIST_DIR}
+)
+
+if ((NET_ENABLE_PPPOS AND NET_PPPOS_DUAL_CDC) OR NET_ENABLE_USB_NCM OR (NOT PRF_CONTROL_ON_UART))
+    target_link_libraries(packetrf_fw
+        PRIVATE
+            pico_stdio_usb
+    )
+endif()
+
+if (NET_ENABLE_PPPOS OR NET_ENABLE_USB_NCM OR (NOT PRF_CONTROL_ON_UART))
+    target_sources(packetrf_fw
+        PRIVATE
+            ${CMAKE_CURRENT_LIST_DIR}/cdc_io.cpp
+            ${CMAKE_CURRENT_LIST_DIR}/cdc_stream_io.cpp
+    )
+endif()
+
+if (NET_ENABLE_USB_NCM)
+    target_sources(packetrf_fw
+        PRIVATE
+            ${CMAKE_CURRENT_LIST_DIR}/ncm_device.cpp
+            ${CMAKE_CURRENT_LIST_DIR}/ncm_eth_device_adapter.cpp
+    )
+endif()
+
+if ((NET_ENABLE_PPPOS AND NET_PPPOS_DUAL_CDC) OR NET_ENABLE_USB_NCM)
+    target_sources(packetrf_fw
+        PRIVATE
+            ${CMAKE_CURRENT_LIST_DIR}/usb_descriptors.c
+    )
+endif()
