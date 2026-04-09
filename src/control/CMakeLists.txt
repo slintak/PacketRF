@@ -1,0 +1,12 @@
+target_sources(packetrf_fw
+    PRIVATE
+        ${CMAKE_CURRENT_LIST_DIR}/default_commands.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/dispatcher.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/errors.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/exchange_service.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/interface_list_commands.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/registry.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/response_writer.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/schema.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/protocol/message_decoder.cpp
+)
