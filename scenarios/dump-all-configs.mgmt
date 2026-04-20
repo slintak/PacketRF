@@ -1,0 +1,25 @@
+# PacketRF management scenario: dump current control/network config state
+#
+# Usage:
+#   prf-mgmt --uri <URI> --admin-key <KEY> script scenarios/dump-all-configs.mgmt
+
+/system/status
+/interface/list
+/ip/pool/list
+/ip/dhcps/list
+
+# Interface sections
+/interface/np2/config
+/interface/us0/config
+/interface/et1/config
+
+# Pool sections
+/ip/pool/pool1/config
+/ip/pool/pool2/config
+/ip/pool/pool3/config
+
+# DHCP server sections
+/ip/dhcps/dhcps1/config
+/ip/dhcps/dhcps2/config
+/ip/dhcps/dhcps3/config
+/ip/dhcps/dhcps4/config

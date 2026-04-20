@@ -1,0 +1,26 @@
+# PacketRF management scenario: serve NPR-derived IP space on USB (us0)
+#
+# Intent:
+# - np2 requests a usable subnet size from NPR master via
+#   `slave_requested_ip_size=<N>` where `N` is number of addresses
+# - us0 receives its own IP from dynamic pool1 sourced by np2
+# - us0 PARP must be `proxy + out-of-range` towards `np2`, otherwise host traffic
+#   outside local pool will not route over NPR
+# - dhcps1 serves leases on us0 from pool1
+# - dhcps2 is disabled to avoid et1 interference
+# - et1 is disabled
+#
+# Usage:
+#   prf-mgmt --uri <URI> --admin-key <KEY> script scenarios/configure-us0-from-np2-dhcp.mgmt
+#
+# IMPORTANT:
+#   before running, set your own callsign in command below and uncomment the line.
+
+# /interface/np2/set callsign=
+/interface/np2/set slave_requested_ip_size=4 radio_enabled=true
+/interface/us0/set mode=from-pool pool=pool1 parp_mode=proxy parp_match=out-of-range parp_pool=pool1 parp_target_interface=np2
+/ip/dhcps/dhcps1/set enabled=true interface=us0 pool=pool1
+/ip/dhcps/dhcps2/set enabled=false
+/interface/et1/set mode=disabled
+
+/system/reboot
