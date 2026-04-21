@@ -1,0 +1,33 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "packetrf-mgmt"
+version = "0.1.0"
+description = "PacketRF firmware management CLI"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "aiocoap>=0.4.17,<0.5",
+  "cbor2>=5.6,<6",
+  "cryptography>=44,<46",
+  "prompt_toolkit>=3.0,<4",
+  "pycose>=1.1,<2",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8,<9",
+]
+
+[project.scripts]
+prf-mgmt = "mgmt.cli.main:main"
+prf-mock = "mgmt.mock_device:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["mgmt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
