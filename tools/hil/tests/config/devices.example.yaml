@@ -1,0 +1,67 @@
+devices:
+  dut1:
+    label: rfbb-1
+    hw_variant: rfbb-a
+    serial_number: "REPLACE_WITH_DEVICE_SERIAL"
+    flash:
+      transport: picotool
+      # For SWD:
+      # transport: swd
+      # debug_probe_serial: E6647C74031D5232
+      # openocd_bin: /path/to/openocd
+      # openocd_scripts_dir: /path/to/openocd/scripts
+      # openocd_interface: interface/cmsis-dap.cfg
+      # openocd_target: target/rp2350.cfg
+      # openocd_speed_khz: 1000
+    control:
+      transport: serial
+      uri: serial:/dev/serial/by-id/usb-PacketRF_PacketRF_REPLACE_WITH_DEVICE_SERIAL-if00:115200
+    debug_uart:
+      port: /dev/serial/by-id/usb-REPLACE_WITH_DEBUG_UART_DEVICE
+      baud: 115200
+    usb_network:
+      host_interface: prf-dut-us0
+      expected_device_ip: 192.168.42.1
+      expected_host_ip: 192.168.42.2
+      manage_host_ip: true
+    w5500_network:
+      expected_device_ip: 192.168.40.10
+      manage_host_ip: false
+    capabilities:
+      usb_eth: true
+      w5500: true
+      npr: false
+
+  dut2:
+    label: pico2-1
+    hw_variant: pico2
+    serial_number: "REPLACE_WITH_SECOND_DEVICE_SERIAL"
+    flash:
+      transport: picotool
+      # For SWD:
+      # transport: swd
+      # debug_probe_serial: E6647C74031D5232
+      # openocd_bin: /path/to/openocd
+      # openocd_scripts_dir: /path/to/openocd/scripts
+      # openocd_interface: interface/cmsis-dap.cfg
+      # openocd_target: target/rp2350.cfg
+      # openocd_speed_khz: 1000
+    control:
+      transport: serial
+      uri: serial:/dev/serial/by-id/usb-PacketRF_PacketRF_REPLACE_WITH_SECOND_DEVICE_SERIAL-if00:115200
+    debug_uart:
+      port: /dev/serial/by-id/usb-REPLACE_WITH_DEBUG_UART_SECOND_DEVICE
+      baud: 115200
+    usb_network:
+      host_interface: prf-dut2-us0
+      expected_device_ip: 192.168.43.1
+      expected_host_ip: 192.168.43.2
+    capabilities:
+      usb_eth: true
+      w5500: false
+      npr: true
+
+timeouts:
+  boot_s: 30
+  request_s: 4
+  reboot_s: 30

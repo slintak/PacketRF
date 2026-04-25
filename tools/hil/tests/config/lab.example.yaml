@@ -1,0 +1,29 @@
+root: /absolute/path/to/PacketRF
+default_build_type: debug
+images:
+  rfbb-a:
+    flash_size_mb: 16
+    lfs_partition_size_bytes: 131072
+    builds:
+      debug: build-packetrf-rfbb-a-debug/src/packetrf_fw.elf
+      release: build-packetrf-rfbb-a-release/src/packetrf_fw.elf
+  pico2:
+    flash_size_mb: 4
+    lfs_partition_size_bytes: 131072
+    builds:
+      debug: build-packetrf-pico2-debug/src/packetrf_fw.elf
+      release: build-packetrf-pico2-release/src/packetrf_fw.elf
+
+firmware:
+  erase_mode: range
+
+artifacts:
+  root: /tmp/hil-artifacts
+
+mikrotik:
+  host: 192.168.1.2
+  port: 22
+  user: admin
+  password: ""
+  connect_timeout_s: 4
+  command_timeout_s: 20

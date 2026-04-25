@@ -1,0 +1,28 @@
+name: full-single-dut
+enabled: true
+build_type: debug
+test_groups:
+  - bootstrap_surface
+  - bootstrap_owned
+  - control_read
+  - security
+  - network
+  - artifacts
+slots:
+  - alias: dut1
+    capabilities:
+      usb_eth: true
+      w5500: true
+      npr: false
+    hw_variants:
+      - rfbb-a
+      - pico2
+    baseline:
+      commands:
+        - path: /interface/et1/set
+          params:
+            mode: static
+            ip: 192.168.40.31
+            subnet_mask: 255.255.255.0
+            gateway: 192.168.40.1
+            dns_active: false

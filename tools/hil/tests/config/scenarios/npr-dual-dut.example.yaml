@@ -1,0 +1,75 @@
+name: npr-dual-dut
+enabled: false
+build_type: debug
+test_groups:
+  - npr
+  - artifacts
+slots:
+  - alias: dut1
+    capabilities:
+      usb_eth: true
+      npr: true
+    hw_variants:
+      - rfbb-a
+      - pico2
+    baseline:
+      commands:
+        - path: /ip/pool/{first_pool}/set
+          params:
+            enabled: true
+            type: static
+            source_interface: ""
+            ip_start: 192.168.42.1
+            ip_size: 64
+            subnet_mask: 255.255.255.0
+            gateway_active: false
+            dns_active: false
+            max_allocations: 32
+        - path: /ip/dhcps/{first_dhcps}/set
+          params:
+            enabled: true
+            interface: us0
+            pool: "{first_pool}"
+        - path: /interface/np2/set
+          params:
+            role: master
+            callsign: HILM01
+            network_id: 10
+            modulation_id: 24
+            tx_power_raw: 1
+            center_frequency_mhz: 437.0
+            radio_enabled: true
+  - alias: dut2
+    capabilities:
+      usb_eth: true
+      npr: true
+    hw_variants:
+      - rfbb-a
+      - pico2
+    baseline:
+      commands:
+        - path: /ip/pool/{first_pool}/set
+          params:
+            enabled: true
+            type: static
+            source_interface: ""
+            ip_start: 192.168.43.1
+            ip_size: 64
+            subnet_mask: 255.255.255.0
+            gateway_active: false
+            dns_active: false
+            max_allocations: 32
+        - path: /ip/dhcps/{first_dhcps}/set
+          params:
+            enabled: true
+            interface: us0
+            pool: "{first_pool}"
+        - path: /interface/np2/set
+          params:
+            role: slave
+            callsign: HILS01
+            network_id: 10
+            modulation_id: 24
+            tx_power_raw: 1
+            center_frequency_mhz: 437.0
+            radio_enabled: true

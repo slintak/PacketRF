@@ -1,0 +1,39 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "packetrf-hil"
+version = "0.1.0"
+description = "PacketRF hardware-in-the-loop test framework"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "packetrf-mgmt>=0.1.0",
+  "pyserial>=3.5,<4",
+  "PyYAML>=6,<7",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8,<9",
+]
+
+[project.entry-points.pytest11]
+packetrf_hil = "packetrf_hil.pytest_plugin"
+
+[tool.hatch.build.targets.wheel]
+packages = ["packetrf_hil"]
+
+[tool.uv.sources]
+packetrf-mgmt = { path = "../mgmt", editable = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-ra"
+markers = [
+  "hil: marks hardware-in-the-loop tests",
+  "bootstrap: tests that require bootstrap-required device state",
+  "owned: tests that require owned device state",
+]
