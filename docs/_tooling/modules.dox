@@ -1,0 +1,36 @@
+/** @file modules.dox
+ *  @brief Top-level NPR firmware module groups shown on the Modules page.
+ */
+
+/** @defgroup npr_runtime Runtime
+ *  @brief Boot/runtime orchestration and task-level integration.
+ */
+
+/** @defgroup npr_mac MAC
+ *  @brief NPR MAC state machines and slot/frame planning logic.
+ */
+
+/** @defgroup npr_phy PHY
+ *  @brief Radio-facing timing and SI4463 execution layer.
+ */
+
+/** @defgroup npr_frames Frames
+ *  @brief NPR frame encode/decode types and payload codecs.
+ */
+
+/** @defgroup npr_ipv4 IPv4
+ *  @brief NPR IPv4 segmentation and reassembly helpers.
+ */
+
+/** @defgroup npr_stats Stats
+ *  @brief Counters, snapshots, and observability-only caches.
+ */
+
+/** @defgroup npr_common Common
+ *  @brief Shared types/constants reused across NPR layers.
+ */
+
+/** @defgroup npr_config Configuration
+ *  @brief Persistent runtime configuration store, schemas, validators, and backends.
+ *  @details Detailed module documentation: @ref config_module.
+ */

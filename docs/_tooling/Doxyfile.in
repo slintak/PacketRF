@@ -1,0 +1,80 @@
+PROJECT_NAME           = "PacketRF Project"
+PROJECT_BRIEF          = ""
+PROJECT_NUMBER         = "dev"
+
+OUTPUT_DIRECTORY       = "@FW_DOCS_OUTPUT_DIR@"
+CREATE_SUBDIRS         = NO
+ALLOW_UNICODE_NAMES    = YES
+
+INPUT                  = @FW_DOCS_INPUT@
+FILE_PATTERNS          = *.hpp *.cpp *.md *.dox *.cddl
+EXAMPLE_PATH           = @FW_DOCS_STRIP_FROM_PATH@
+EXAMPLE_PATTERNS       = *.cddl *.md *.txt
+RECURSIVE              = YES
+IMAGE_PATH             = @FW_DOCS_IMAGE_PATH@
+EXCLUDE_PATTERNS       = */build-*/* */third_party/* */legacy/* */docs/_tooling/*
+FULL_PATH_NAMES        = YES
+STRIP_FROM_PATH        = @FW_DOCS_STRIP_FROM_PATH@
+STRIP_FROM_INC_PATH    = @FW_DOCS_STRIP_FROM_INC_PATH@
+
+MARKDOWN_SUPPORT       = YES
+USE_MDFILE_AS_MAINPAGE = @FW_DOCS_MAINPAGE@
+TOC_INCLUDE_HEADINGS   = 2
+
+EXTRACT_ALL            = YES
+EXTRACT_PRIVATE        = NO
+EXTRACT_STATIC         = NO
+JAVADOC_AUTOBRIEF      = YES
+QT_AUTOBRIEF           = YES
+WARN_IF_UNDOCUMENTED   = NO
+WARN_IF_DOC_ERROR      = YES
+
+OPTIMIZE_OUTPUT_FOR_C  = NO
+SORT_MEMBER_DOCS       = YES
+SORT_BRIEF_DOCS        = YES
+
+GENERATE_HTML          = @FW_DOCS_GENERATE_HTML@
+HTML_OUTPUT            = html
+HTML_FILE_EXTENSION    = .html
+HTML_COLORSTYLE        = LIGHT
+GENERATE_TREEVIEW      = YES
+FULL_SIDEBAR           = YES
+SEARCHENGINE           = YES
+HTML_DYNAMIC_SECTIONS  = YES
+HTML_EXTRA_STYLESHEET  = @FW_DOCS_EXTRA_STYLESHEETS@
+
+GENERATE_LATEX         = NO
+GENERATE_RTF           = NO
+GENERATE_MAN           = NO
+GENERATE_XML           = @FW_DOCS_GENERATE_XML@
+XML_OUTPUT             = xml
+
+# m.css native renderer settings (picked up by m.css doxygen.py).
+# The ##! prefix keeps stock Doxygen quiet while still allowing m.css to parse.
+##! M_THEME_COLOR          = #2f6f4f
+##! M_LINKS_NAVBAR1        = pages namespaces
+##! M_LINKS_NAVBAR2        = annotated
+##! M_CLASS_TREE_EXPAND_LEVELS = 2
+##! M_FILE_TREE_EXPAND_LEVELS  = 2
+##! M_EXPAND_INNER_TYPES   = YES
+##! M_SHOW_UNDOCUMENTED    = YES
+
+HAVE_DOT               = @FW_DOCS_HAVE_DOT@
+DOT_PATH               = @FW_DOCS_DOT_PATH@
+DOT_IMAGE_FORMAT       = svg
+INTERACTIVE_SVG        = YES
+DOT_MULTI_TARGETS      = YES
+CLASS_GRAPH            = YES
+COLLABORATION_GRAPH    = YES
+TEMPLATE_RELATIONS     = YES
+UML_LOOK               = YES
+INCLUDE_GRAPH          = YES
+INCLUDED_BY_GRAPH      = YES
+REFERENCED_BY_RELATION = YES
+REFERENCES_RELATION    = YES
+CALL_GRAPH             = YES
+CALLER_GRAPH           = YES
+GRAPHICAL_HIERARCHY    = YES
+DIRECTORY_GRAPH        = YES
+DOT_GRAPH_MAX_NODES    = 120
+MAX_DOT_GRAPH_DEPTH    = 2
