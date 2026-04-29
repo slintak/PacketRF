@@ -1,6 +1,8 @@
+diff --git a/src/core/ipv4/ip4.c b/src/core/ipv4/ip4.c
+index e044bff..9cbcdd1 100644
 --- a/src/core/ipv4/ip4.c
 +++ b/src/core/ipv4/ip4.c
-@@ -128,11 +128,21 @@ struct netif *
+@@ -129,11 +129,21 @@ struct netif *
  ip4_route_src(const ip4_addr_t *src, const ip4_addr_t *dest)
  {
    if (src != NULL) {
@@ -22,7 +24,8 @@
    }
    return ip4_route(dest);
  }
-@@ -302,17 +312,26 @@ ip4_forward(struct pbuf *p, struct ip_hdr *iphdr, struct netif *inp)
+@@ -299,10 +309,19 @@ ip4_forward(struct pbuf *p, struct ip_hdr *iphdr, struct netif *inp)
+ 
    /* Find network interface where to forward this IP packet to. */
    netif = ip4_route_src(ip4_current_src_addr(), ip4_current_dest_addr());
 +#ifdef LWIP_HOOK_IP4_FORWARD_OUT
@@ -41,8 +44,7 @@
      /* @todo: send ICMP_DUR_NET? */
      goto return_noroute;
    }
- #if !IP_FORWARD_ALLOW_TX_ON_RX_NETIF
-   /* Do not forward packets onto the same network interface on which
+@@ -311,6 +330,9 @@ ip4_forward(struct pbuf *p, struct ip_hdr *iphdr, struct netif *inp)
     * they arrived. */
    if (netif == inp) {
      LWIP_DEBUGF(IP_DEBUG, ("ip4_forward: not bouncing packets back on incoming interface.\n"));
