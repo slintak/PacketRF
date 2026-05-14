@@ -10,7 +10,6 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "cbor/cbor.hpp"
 #include "coap/coap.hpp"
 #include "coap/control_interface_service.hpp"
 #include "config/backend.hpp"
@@ -28,6 +27,7 @@
 #include "npr/stats/signaling_client_cache.hpp"
 #include "control/tests/control_test_support.hpp"
 #include "cose/cose.hpp"
+#include "tinycbor_test_utils.hpp"
 
 namespace {
 
@@ -269,19 +269,19 @@ std::vector<uint8_t> make_signed_post_request(
     return make_request(2u, path, key_service.sign_admin_cose(payload, 60u, nonce_source.nonce()), message_id, true, prf::cose::kCoseSign1ContentFormat);
 }
 
-std::vector<uint8_t> encode_control_request(const std::string_view command_path, const prf::cbor::StringKeyValueMap& args = {}) {
+std::vector<uint8_t> encode_control_request(const std::string_view command_path, const prf::test::TestTextMap& args = {}) {
     std::vector<uint8_t> out{};
-    REQUIRE(prf::control::test::encode_control_request_payload(command_path, args, &out));
+    REQUIRE(prf::test::encode_control_request_payload(command_path, args, &out));
     return out;
 }
 
-std::vector<uint8_t> encode_control_request_entries(const prf::cbor::StringKeyValueMap& entries) {
+std::vector<uint8_t> encode_control_request_entries(const prf::test::TestTextMap& entries) {
     std::vector<uint8_t> out{};
-    REQUIRE(prf::cbor::encode_string_map(entries, &out));
+    REQUIRE(prf::test::encode_text_keyed_map(entries, &out));
     return out;
 }
 
-prf::cbor::StringKeyValueMap parse_response(const std::vector<uint8_t>& datagram, uint8_t* const out_code = nullptr) {
+prf::test::TestTextMap parse_response(const std::vector<uint8_t>& datagram, uint8_t* const out_code = nullptr) {
     REQUIRE(datagram.size() >= 4u);
     if (out_code != nullptr) {
         *out_code = datagram[1];
@@ -293,18 +293,13 @@ prf::cbor::StringKeyValueMap parse_response(const std::vector<uint8_t>& datagram
             break;
         }
     }
-    prf::cbor::StringKeyValueMap map{};
-    REQUIRE(prf::control::test::decode_data_values_map_payload(payload, &map));
+    prf::test::TestTextMap map{};
+    REQUIRE(prf::test::decode_control_data_values_map(payload, &map));
     return map;
 }
 
-const prf::cbor::Value* find_key(const prf::cbor::StringKeyValueMap& map, const std::string_view key) {
-    for (const auto& [name, value] : map) {
-        if (name == key) {
-            return &value;
-        }
-    }
-    return nullptr;
+const prf::test::TestCborValue* find_key(const prf::test::TestTextMap& map, const std::string_view key) {
+    return prf::test::find_text_key(map, std::string(key));
 }
 
 }  // namespace
@@ -381,7 +376,7 @@ TEST_CASE("control_interface.interface_commands_are_registered_by_modules") {
         REQUIRE(find_key(map, "target_count")->as_uint64(&target_count));
         CHECK(target_count == 5u);
 
-        prf::cbor::StringKeyValueMap args{{"callsign", prf::cbor::Value(std::string("OK5VAS-RP"))}};
+        prf::test::TestTextMap args{{"callsign", prf::test::TestCborValue(std::string("OK5VAS-RP"))}};
         response.clear();
         REQUIRE(handle_datagram(server, 
             make_signed_post_request(key_service, nonce_source, "/mgmt", encode_control_request("/interface/np2/set", args), 0x6302u),
@@ -402,10 +397,10 @@ TEST_CASE("control_interface.interface_commands_are_registered_by_modules") {
     }
 
     SECTION("duplicate config key is rejected before interface handler mutates state") {
-        const prf::cbor::StringKeyValueMap duplicate_request{
-            {"path", prf::cbor::Value(std::string("/interface/np2/set"))},
-            {"callsign", prf::cbor::Value(std::string("FIRST"))},
-            {"callsign", prf::cbor::Value(std::string("SECOND"))},
+        const prf::test::TestTextMap duplicate_request{
+            {"path", prf::test::TestCborValue(std::string("/interface/np2/set"))},
+            {"callsign", prf::test::TestCborValue(std::string("FIRST"))},
+            {"callsign", prf::test::TestCborValue(std::string("SECOND"))},
         };
 
         std::vector<uint8_t> response{};
@@ -434,7 +429,7 @@ TEST_CASE("control_interface.interface_commands_are_registered_by_modules") {
                 key_service,
                 nonce_source,
                 "/mgmt",
-                encode_control_request("/interface/np2/set", {{"callsign", prf::cbor::Value(std::string("OK5VAS-RP"))}}),
+                encode_control_request("/interface/np2/set", {{"callsign", prf::test::TestCborValue(std::string("OK5VAS-RP"))}}),
                 0x6306u
             ),
             &response
@@ -597,7 +592,7 @@ TEST_CASE("control_interface.real_interface_schema_exposes_types_and_auth_metada
     }
 
     SECTION("interface config returns current pending values") {
-        prf::cbor::StringKeyValueMap set_args{{"callsign", prf::cbor::Value(std::string("OK5VAS-RP"))}};
+        prf::test::TestTextMap set_args{{"callsign", prf::test::TestCborValue(std::string("OK5VAS-RP"))}};
         std::vector<uint8_t> response{};
         REQUIRE(handle_datagram(server, 
             make_signed_post_request(key_service, nonce_source, "/mgmt", encode_control_request("/interface/np2/set", set_args), 0x6312u),

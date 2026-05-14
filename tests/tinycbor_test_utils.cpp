@@ -1,5 +1,7 @@
 #include "tinycbor_test_utils.hpp"
 
+#include <array>
+
 #include <cbor.h>
 
 namespace prf::test {
@@ -97,6 +99,37 @@ bool decode_scalar_value(const CborValue& in, TestCborValue* const out) {
         }
         *out = TestCborValue(std::move(v));
         return true;
+    }
+    return false;
+}
+
+bool encode_scalar_value(CborEncoder* const enc, const TestCborValue& value) {
+    if (enc == nullptr) {
+        return false;
+    }
+    bool b = false;
+    if (value.as_bool(&b)) {
+        return cbor_encode_boolean(enc, b) == CborNoError;
+    }
+    uint64_t u = 0u;
+    if (value.as_uint64(&u)) {
+        return cbor_encode_uint(enc, u) == CborNoError;
+    }
+    int64_t i = 0;
+    if (value.as_int64(&i)) {
+        return cbor_encode_int(enc, i) == CborNoError;
+    }
+    double d = 0.0;
+    if (value.as_double(&d)) {
+        return cbor_encode_double(enc, d) == CborNoError;
+    }
+    std::string s{};
+    if (value.as_string(&s)) {
+        return cbor_encode_text_string(enc, s.data(), s.size()) == CborNoError;
+    }
+    std::vector<uint8_t> bytes{};
+    if (value.as_bytes(&bytes)) {
+        return cbor_encode_byte_string(enc, bytes.data(), bytes.size()) == CborNoError;
     }
     return false;
 }
@@ -218,6 +251,81 @@ bool decode_text_keyed_map(std::span<const uint8_t> bytes, TestTextMap* const ou
     return err == CborNoError;
 }
 
+bool encode_text_keyed_map(const TestTextMap& entries, std::vector<uint8_t>* const out) {
+    if (out == nullptr) {
+        return false;
+    }
+    std::array<uint8_t, 2048> buffer{};
+    CborEncoder root{};
+    cbor_encoder_init(&root, buffer.data(), buffer.size(), 0);
+    CborEncoder map{};
+    if (cbor_encoder_create_map(&root, &map, entries.size()) != CborNoError) {
+        return false;
+    }
+    for (const auto& [k, v] : entries) {
+        if (cbor_encode_text_string(&map, k.data(), k.size()) != CborNoError) {
+            return false;
+        }
+        if (!encode_scalar_value(&map, v)) {
+            return false;
+        }
+    }
+    if (cbor_encoder_close_container(&root, &map) != CborNoError) {
+        return false;
+    }
+    const size_t used = cbor_encoder_get_buffer_size(&root, buffer.data());
+    out->assign(buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(used));
+    return true;
+}
+
+bool encode_control_request_payload(
+    const std::string_view command_path,
+    const TestTextMap& args,
+    std::vector<uint8_t>* const out
+) {
+    if (out == nullptr || command_path.empty()) {
+        return false;
+    }
+    std::array<uint8_t, 4096> buffer{};
+    CborEncoder root{};
+    cbor_encoder_init(&root, buffer.data(), buffer.size(), 0);
+    CborEncoder req{};
+    const size_t field_count = args.empty() ? 1u : 2u;
+    if (cbor_encoder_create_map(&root, &req, field_count) != CborNoError) {
+        return false;
+    }
+    if (cbor_encode_uint(&req, 0u) != CborNoError ||
+        cbor_encode_text_string(&req, command_path.data(), command_path.size()) != CborNoError) {
+        return false;
+    }
+    if (!args.empty()) {
+        if (cbor_encode_uint(&req, 1u) != CborNoError) {
+            return false;
+        }
+        CborEncoder args_map{};
+        if (cbor_encoder_create_map(&req, &args_map, args.size()) != CborNoError) {
+            return false;
+        }
+        for (const auto& [k, v] : args) {
+            if (cbor_encode_text_string(&args_map, k.data(), k.size()) != CborNoError) {
+                return false;
+            }
+            if (!encode_scalar_value(&args_map, v)) {
+                return false;
+            }
+        }
+        if (cbor_encoder_close_container(&req, &args_map) != CborNoError) {
+            return false;
+        }
+    }
+    if (cbor_encoder_close_container(&root, &req) != CborNoError) {
+        return false;
+    }
+    const size_t used = cbor_encoder_get_buffer_size(&root, buffer.data());
+    out->assign(buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(used));
+    return true;
+}
+
 bool decode_unsigned_keyed_map(std::span<const uint8_t> bytes, TestUnsignedMap* const out) {
     if (out == nullptr) {
         return false;
@@ -258,6 +366,9 @@ bool decode_unsigned_keyed_map(std::span<const uint8_t> bytes, TestUnsignedMap* 
 bool decode_control_data_values_map(std::span<const uint8_t> bytes, TestTextMap* const out) {
     if (out == nullptr) {
         return false;
+    }
+    if (decode_text_keyed_map(bytes, out)) {
+        return true;
     }
     CborParser parser{};
     CborValue it{};
