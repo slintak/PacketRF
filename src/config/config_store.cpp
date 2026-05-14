@@ -5,7 +5,7 @@
 #include <string_view>
 #include <vector>
 
-#include "cbor/tinycbor_helpers.hpp"
+#include "tinycbor/tinycbor_helpers.hpp"
 
 namespace prf::config {
 

@@ -94,11 +94,10 @@ too; that is expected behavior for a full erase.
 
 Section files are CBOR maps. The normative reference is
 [RFC 8949](https://www.rfc-editor.org/rfc/rfc8949). PacketRF uses a
-deliberately small CBOR implementation in `src/cbor/cbor.cpp` that
-supports only the subset needed for firmware config values. It is
-not a general-purpose canonical CBOR toolchain, and it is not
-trying to be — bounded scope is the whole point on a constrained
-target.
+TinyCBOR-based helper path (`src/tinycbor/tinycbor_helpers.hpp`) that
+supports only the subset needed for firmware config values. It is not
+a general-purpose canonical CBOR toolchain, and it is not trying to be
+- bounded scope is the whole point on a constrained target.
 
 ## Defaults, unknown keys, invalid data
 
@@ -220,7 +219,7 @@ explicit policy.
 The module is covered by host tests with `UnixFileConfigBackend`,
 split by concern:
 
-- `src/cbor/tests/test_cbor.cpp` — CBOR encoding and decoding
+- `tests/cbor/test_cbor.cpp` — CBOR encoding and decoding
   behavior,
 - `test_validators.cpp` — reusable validator primitives,
 - `test_config_store.cpp` — store semantics, defaults, dirty

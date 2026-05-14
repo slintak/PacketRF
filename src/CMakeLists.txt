@@ -93,7 +93,6 @@ target_include_directories(packetrf_fw
 
 add_subdirectory(freertos)
 add_subdirectory(hal)
-add_subdirectory(cbor)
 add_subdirectory(cose)
 add_subdirectory(crypto)
 add_subdirectory(coap)

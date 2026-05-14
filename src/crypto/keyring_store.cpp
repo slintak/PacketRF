@@ -7,7 +7,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "cbor/tinycbor_helpers.hpp"
+#include "tinycbor/tinycbor_helpers.hpp"
 #include "crypto/ed25519.hpp"
 
 namespace prf::crypto {

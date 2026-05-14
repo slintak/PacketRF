@@ -7,7 +7,7 @@ if (CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     enable_testing()
 endif()
 
-set(REPO_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../..")
+set(REPO_ROOT "${CMAKE_CURRENT_LIST_DIR}/../..")
 set(SRC_DIR "${REPO_ROOT}/src")
 
 enable_language(C)
