@@ -16,6 +16,7 @@ HIL_DUT ?=
 HIL_FW_IMAGE ?=
 HIL_ERASE_MODE ?=
 HIL_PYTEST_ARGS ?=
+DOCKER_CI_IMAGE ?= packetrf-ci-tools:local
 
 BOARD_CANON := invalid
 ifneq (,$(filter $(BOARD),rfbb rfbb-a rfbb_reva baseboard uartcz_rf_baseboard_reva))
@@ -44,7 +45,7 @@ MGMT_ADMIN_ARG := $(if $(strip $(ADMIN_KEY)),--admin-key $(strip $(ADMIN_KEY)),)
 
 .PHONY: help print-vars configure compile flash erase mgmt mgmt-cmd status \
 	mgmt-sync \
-	bootstrap docs docs-local test test-mgmt hil hil-sync clean distclean
+	bootstrap docs docs-local docker/build docker/run test test-mgmt hil hil-sync clean distclean
 
 help:
 	@echo "PacketRF Makefile helper"
@@ -55,8 +56,10 @@ help:
 	@echo "  make erase                      Erase device flash using picotool"
 	@echo "  make mgmt                       Open interactive mgmt shell (auto URI detect)"
 	@echo "  make status                     Quick system status via mgmt"
-	@echo "  make docs                       Build docs in Docker (tools/docs_docker.sh)"
-	@echo "  make docs-local                 Build docs locally via CMake workflow preset"
+	@echo "  make docs                       Build docs via CMake workflow preset"
+	@echo "  make docs-local                 Alias for make docs"
+	@echo "  make docker/build               Build local CI tools Docker image ($(DOCKER_CI_IMAGE))"
+	@echo "  make docker/run                 Start shell in CI tools container mounted to this repo"
 	@echo "  make test                       Run host tests"
 	@echo "  make test-mgmt                  Run tools/mgmt unit tests"
 	@echo "  make hil                        Run all active HIL scenarios"
@@ -180,10 +183,21 @@ bootstrap:
 	uv run --project tools/mgmt prf-mgmt --uri "$$uri" --admin-key "$(ADMIN_KEY)" bootstrap "$(CODE)"
 
 docs:
-	./tools/docs_docker.sh
+	cmake --workflow --preset docs
 
 docs-local:
-	cmake --workflow --preset docs
+	$(MAKE) docs
+
+docker/build:
+	docker build -f docker/Dockerfile.ci-tools -t $(DOCKER_CI_IMAGE) .
+
+docker/run:
+	docker run --rm -it \
+		--user "$$(id -u):$$(id -g)" \
+		--volume "$(CURDIR):$(CURDIR)" \
+		--workdir "$(CURDIR)" \
+		$(DOCKER_CI_IMAGE) \
+		bash
 
 test:
 	cmake --workflow --preset tests

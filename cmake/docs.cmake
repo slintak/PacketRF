@@ -156,6 +156,34 @@ function(fw_add_docs_target)
     set(FW_DOCS_IMAGE_PATH "\"${CMAKE_SOURCE_DIR}/docs\"")
     set(FW_DOCS_STRIP_FROM_PATH "\"${CMAKE_SOURCE_DIR}\"")
     set(FW_DOCS_STRIP_FROM_INC_PATH "\"${CMAKE_SOURCE_DIR}/src\"")
+    set(FW_DOCS_VERSION_LABEL "development preview")
+    set(FW_DOCS_CODE_REF "unknown")
+
+    find_package(Git QUIET)
+    if (GIT_FOUND)
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" -C "${CMAKE_SOURCE_DIR}" describe --tags --abbrev=0
+            RESULT_VARIABLE _fw_docs_tag_rc
+            OUTPUT_VARIABLE _fw_docs_tag_out
+            ERROR_QUIET
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+        )
+        if (_fw_docs_tag_rc EQUAL 0 AND NOT "${_fw_docs_tag_out}" STREQUAL "")
+            set(FW_DOCS_VERSION_LABEL "${_fw_docs_tag_out}")
+        endif()
+
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" -C "${CMAKE_SOURCE_DIR}" describe --tags --always --dirty
+            RESULT_VARIABLE _fw_docs_ref_rc
+            OUTPUT_VARIABLE _fw_docs_ref_out
+            ERROR_QUIET
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+        )
+        if (_fw_docs_ref_rc EQUAL 0 AND NOT "${_fw_docs_ref_out}" STREQUAL "")
+            set(FW_DOCS_CODE_REF "${_fw_docs_ref_out}")
+        endif()
+    endif()
+    set(FW_DOCS_PROJECT_BRIEF "FW/API docs - ${FW_DOCS_VERSION_LABEL} (${FW_DOCS_CODE_REF})")
 
     set(_docs_generated_dir "${CMAKE_BINARY_DIR}/generated/docs")
     file(MAKE_DIRECTORY "${_docs_generated_dir}")

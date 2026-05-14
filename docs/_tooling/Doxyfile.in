@@ -1,6 +1,6 @@
 PROJECT_NAME           = "PacketRF Project"
-PROJECT_BRIEF          = ""
-PROJECT_NUMBER         = "dev"
+PROJECT_BRIEF          = "@FW_DOCS_PROJECT_BRIEF@"
+PROJECT_NUMBER         = "@FW_DOCS_VERSION_LABEL@"
 
 OUTPUT_DIRECTORY       = "@FW_DOCS_OUTPUT_DIR@"
 CREATE_SUBDIRS         = NO

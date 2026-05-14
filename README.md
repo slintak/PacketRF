@@ -133,8 +133,8 @@ matching newlib package as well.
 Optional but useful:
 
 - `picotool` for BOOTSEL flashing from CMake targets,
-- `docker` for the generated API documentation via
-  `./tools/docs_docker.sh`,
+- `docker` for running the full build toolchain in a container
+  (`make docker/build`, `make docker/run`),
 - `uv` for the Python tooling (`prf-mgmt` and the host-side helper
   projects).
 
@@ -188,6 +188,38 @@ Documentation build:
 
 ```sh
 make docs
+```
+
+### Docker build workflow (no local toolchain install)
+
+If you do not want to install the full build toolchain locally, you
+can build and run inside the project CI tools container.
+
+Build the local image:
+
+```sh
+make docker/build
+```
+
+Start an interactive shell in the container with this repository
+mounted as the working directory:
+
+```sh
+make docker/run
+```
+
+Then run the usual commands inside the container, for example:
+
+```sh
+make compile
+make test
+```
+
+Optional image tag override:
+
+```sh
+make docker/build DOCKER_CI_IMAGE=packetrf-ci-tools:test
+make docker/run DOCKER_CI_IMAGE=packetrf-ci-tools:test
 ```
 
 ### Manual CMake reference

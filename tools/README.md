@@ -20,7 +20,6 @@ on the firmware itself; not part of normal operator workflow.
 
 ## Repository-level helper scripts
 
-- `docs_docker.sh` — build the generated API documentation in Docker.
 - `firmware-report.sh` — firmware size report helper.
 - `firmware-ram-report.py` — RAM usage breakdown helper.
 - `cloc-report.sh` — code metrics helper.
@@ -42,10 +41,10 @@ If you are new to PacketRF and just want to talk to a device,
 `tools/mgmt/` is the one you want. The `make mgmt` target in the
 repository root runs it without installation hassle.
 
-If you want to build the rendered documentation locally,
-`tools/docs_docker.sh` is the easiest route — it sets up Doxygen
-and the rendering pipeline in a container so you do not have to
-install them on the host.
+If you want to build the rendered documentation locally, use
+`make docs` in the repository root. If you do not want a local
+toolchain install, run it inside the CI tools container via
+`make docker/build` + `make docker/run`.
 
 If you are working on lab automation and real-device tests,
 `tools/hil/` is the framework. It assumes you have at least one

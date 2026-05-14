@@ -9,13 +9,103 @@ on:
       - "v*"
   workflow_dispatch:
 
+permissions:
+  contents: read
+  actions: read
+  packages: read
+
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
 jobs:
+  wait-for-tools-image:
+    name: Wait For CI Tools Image (if needed)
+    runs-on: ubuntu-latest
+    outputs:
+      tooling_changed: ${{ steps.detect.outputs.tooling_changed }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Detect tooling changes
+        id: detect
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            base="${{ github.event.pull_request.base.sha }}"
+            head="${{ github.event.pull_request.head.sha }}"
+          else
+            base="${{ github.event.before }}"
+            head="${{ github.sha }}"
+          fi
+
+          if [ "${base}" = "0000000000000000000000000000000000000000" ]; then
+            changed="$(git diff-tree --no-commit-id --name-only -r "${head}" || true)"
+          else
+            changed="$(git diff --name-only "${base}" "${head}" || true)"
+          fi
+
+          if echo "${changed}" | grep -Eq '^(docker/|\.github/workflows/tools-image\.yml)'; then
+            echo "tooling_changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "tooling_changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Wait for tools-image workflow completion
+        if: steps.detect.outputs.tooling_changed == 'true'
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const workflowId = 'tools-image.yml';
+            const headSha = context.sha;
+            const timeoutMs = 45 * 60 * 1000;
+            const pollDelayMs = 15000;
+            const started = Date.now();
+
+            while (true) {
+              const params = {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                workflow_id: workflowId,
+                event: context.eventName,
+                per_page: 50
+              };
+              if (context.ref.startsWith('refs/heads/')) {
+                params.branch = context.ref.replace('refs/heads/', '');
+              }
+
+              const { data } = await github.rest.actions.listWorkflowRuns(params);
+
+              const run = data.workflow_runs.find((r) => r.head_sha === headSha);
+              if (run && run.status === 'completed') {
+                core.info(`tools-image run ${run.id} completed with conclusion=${run.conclusion}`);
+                if (run.conclusion !== 'success') {
+                  core.setFailed(`tools-image workflow failed with conclusion=${run.conclusion}`);
+                }
+                return;
+              }
+
+              if (Date.now() - started > timeoutMs) {
+                core.setFailed('Timed out waiting for tools-image workflow to finish');
+                return;
+              }
+
+              await new Promise((resolve) => setTimeout(resolve, pollDelayMs));
+            }
+
   host-tests:
     name: Host Tests
     runs-on: ubuntu-latest
+    needs: wait-for-tools-image
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/packetrf-ci-tools:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
       - name: Checkout
@@ -59,6 +149,12 @@ jobs:
   python-tests:
     name: Python Mgmt Tests
     runs-on: ubuntu-latest
+    needs: wait-for-tools-image
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/packetrf-ci-tools:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
       - name: Checkout
@@ -107,6 +203,11 @@ jobs:
     needs:
       - host-tests
       - python-tests
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/packetrf-ci-tools:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
       - name: Checkout
@@ -168,6 +269,11 @@ jobs:
     needs:
       - host-tests
       - python-tests
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/packetrf-ci-tools:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -186,32 +292,11 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Restore APT package cache
-        uses: actions/cache@v5
-        with:
-          path: /tmp/apt-cache
-          key: ${{ runner.os }}-apt-arm-none-eabi-v1
-
       - name: Restore Pico picotool build cache
         uses: actions/cache@v5
         with:
           path: /tmp/picotool-sdk-cache
           key: ${{ runner.os }}-pico-picotool-2.1.1-v1
-
-      - name: Install firmware build toolchain
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo mkdir -p /tmp/apt-cache/archives/partial
-          sudo apt-get -o Dir::Cache::archives="/tmp/apt-cache/archives" update
-          sudo apt-get -o Dir::Cache::archives="/tmp/apt-cache/archives" install -y \
-            ninja-build \
-            gcc-arm-none-eabi \
-            libnewlib-arm-none-eabi \
-            libstdc++-arm-none-eabi-newlib
-          # Cache archive is created by sudo/apt. Hand ownership back to runner
-          # so actions/cache can tar it in post-job without permission failures.
-          sudo chown -R "$USER":"$USER" /tmp/apt-cache || true
 
       - name: Configure firmware (${{ matrix.preset }})
         shell: bash
@@ -329,6 +414,11 @@ jobs:
     needs:
       - host-tests
       - python-tests
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/packetrf-ci-tools:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
       - name: Checkout
@@ -336,11 +426,6 @@ jobs:
         with:
           fetch-depth: 0
           submodules: recursive
-
-      - name: Install cloc
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y cloc
 
       - name: Run cloc report
         shell: bash
@@ -459,3 +544,54 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: artifacts/release/mgmt-package
+
+  docs-build:
+    name: Build Docs
+    runs-on: ubuntu-latest
+    needs:
+      - firmware-artifacts
+      - mgmt-package
+    if: startsWith(github.ref, 'refs/tags/v')
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/packetrf-ci-tools:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Build docs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake --workflow --preset docs
+          test -f build-host-docs/docs/html/index.html
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: build-host-docs/docs/html
+
+  docs-deploy:
+    name: Deploy Docs (GitHub Pages)
+    runs-on: ubuntu-latest
+    needs:
+      - docs-build
+      - release
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
