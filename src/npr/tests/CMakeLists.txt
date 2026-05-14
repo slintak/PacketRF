@@ -22,7 +22,6 @@ list(APPEND CMAKE_MODULE_PATH "${REPO_ROOT}/third_party/Catch2/extras")
 include(Catch)
 
 add_library(npr_npr_unit_core STATIC
-    "${SRC_DIR}/cbor/cbor.cpp"
     "${SRC_DIR}/coap/coap.cpp"
     "${SRC_DIR}/control/errors.cpp"
     "${SRC_DIR}/control/response_writer.cpp"

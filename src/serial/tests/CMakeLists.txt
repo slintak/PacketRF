@@ -37,7 +37,6 @@ add_executable(prf_serial_unit_tests
     "${SRC_DIR}/control/protocol/message_decoder.cpp"
     "${SRC_DIR}/cose/cose.cpp"
     "${SRC_DIR}/crypto/ed25519.cpp"
-    "${SRC_DIR}/cbor/cbor.cpp"
     "${REPO_ROOT}/third_party/monocypher/src/monocypher.c"
     "${REPO_ROOT}/third_party/monocypher/src/optional/monocypher-ed25519.c"
 )

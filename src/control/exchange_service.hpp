@@ -4,7 +4,6 @@
 #include <span>
 #include <string>
 
-#include "cbor/cbor.hpp"
 #include "control/control_services.hpp"
 #include "control/errors.hpp"
 #include "control/dispatcher.hpp"

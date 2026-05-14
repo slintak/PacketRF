@@ -70,7 +70,6 @@ add_executable(npr_control_unit_tests
     "${SRC_DIR}/net/usb/interface_stats_provider.cpp"
     "${SRC_DIR}/coap/coap.cpp"
     "${SRC_DIR}/coap/control_interface_service.cpp"
-    "${SRC_DIR}/cbor/cbor.cpp"
     "${SRC_DIR}/config/config_store.cpp"
     "${REPO_ROOT}/third_party/monocypher/src/monocypher.c"
     "${REPO_ROOT}/third_party/monocypher/src/optional/monocypher-ed25519.c"
