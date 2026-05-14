@@ -9,10 +9,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 
-#include "cbor/cbor.hpp"
 #include "control/limits.hpp"
 #include "control/response_writer.hpp"
 #include "npr/control/interface_stats_provider.hpp"
+#include "tinycbor_test_utils.hpp"
 
 namespace {
 
@@ -67,19 +67,10 @@ public:
     size_t who_count_ = 0u;
 };
 
-const prf::cbor::Value* find_key(const prf::cbor::StringKeyValueMap& map, const std::string& key) {
-    for (const auto& [k, v] : map) {
-        if (k == key) {
-            return &v;
-        }
-    }
-    return nullptr;
-}
-
-prf::cbor::StringKeyValueMap decode_writer_map(const prf::control::ResponseWriter& writer) {
-    prf::cbor::StringKeyValueMap map{};
+prf::test::TestTextMap decode_writer_map(const prf::control::ResponseWriter& writer) {
+    prf::test::TestTextMap map{};
     const auto payload = writer.payload();
-    REQUIRE(prf::cbor::decode_string_map(std::vector<uint8_t>(payload.begin(), payload.end()), &map));
+    REQUIRE(prf::test::decode_text_keyed_map(payload, &map));
     return map;
 }
 
@@ -115,8 +106,8 @@ TEST_CASE("interface_stats_provider_status_snapshot") {
     REQUIRE(provider.append_target_wire_values("status", &writer));
     const auto map = decode_writer_map(writer);
 
-    const auto* sync_age = find_key(map, "sync_age_us");
-    const auto* ip_size = find_key(map, "network_ip_size");
+    const auto* sync_age = prf::test::find_text_key(map, "sync_age_us");
+    const auto* ip_size = prf::test::find_text_key(map, "network_ip_size");
     REQUIRE(sync_age != nullptr);
     REQUIRE(ip_size != nullptr);
 
@@ -141,9 +132,9 @@ TEST_CASE("interface_stats_provider_counters_snapshot") {
     REQUIRE(provider.append_target_wire_values("counters", &writer));
     const auto map = decode_writer_map(writer);
 
-    const auto* tx_frames = find_key(map, "tx_frames");
-    const auto* rx_frames = find_key(map, "rx_frames");
-    const auto* slot_tx_success = find_key(map, "slot_tx_success");
+    const auto* tx_frames = prf::test::find_text_key(map, "tx_frames");
+    const auto* rx_frames = prf::test::find_text_key(map, "rx_frames");
+    const auto* slot_tx_success = prf::test::find_text_key(map, "slot_tx_success");
     REQUIRE(tx_frames != nullptr);
     REQUIRE(rx_frames != nullptr);
     REQUIRE(slot_tx_success != nullptr);
@@ -183,10 +174,10 @@ TEST_CASE("interface_stats_provider_neighbors_snapshot") {
     REQUIRE(provider.append_target_wire_values("neighbors", &writer));
     const auto map = decode_writer_map(writer);
 
-    const auto* active_entries = find_key(map, "active_entries");
-    const auto* callsign = find_key(map, "entry0.callsign");
-    const auto* age_ms = find_key(map, "entry0.age_ms");
-    const auto* ta_km = find_key(map, "entry0.ta_km");
+    const auto* active_entries = prf::test::find_text_key(map, "active_entries");
+    const auto* callsign = prf::test::find_text_key(map, "entry0.callsign");
+    const auto* age_ms = prf::test::find_text_key(map, "entry0.age_ms");
+    const auto* ta_km = prf::test::find_text_key(map, "entry0.ta_km");
     REQUIRE(active_entries != nullptr);
     REQUIRE(callsign != nullptr);
     REQUIRE(age_ms != nullptr);

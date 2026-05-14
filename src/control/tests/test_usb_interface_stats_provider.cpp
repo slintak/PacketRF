@@ -5,10 +5,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "cbor/cbor.hpp"
 #include "control/limits.hpp"
 #include "control/response_writer.hpp"
 #include "net/usb/interface_stats_provider.hpp"
+#include "tinycbor_test_utils.hpp"
 
 namespace {
 
@@ -26,19 +26,10 @@ public:
     prf::net::UsbNetifStatusSnapshot snapshot_{};
 };
 
-const prf::cbor::Value* find_key(const prf::cbor::StringKeyValueMap& map, const std::string& key) {
-    for (const auto& [k, v] : map) {
-        if (k == key) {
-            return &v;
-        }
-    }
-    return nullptr;
-}
-
-prf::cbor::StringKeyValueMap decode_writer_map(const prf::control::ResponseWriter& writer) {
-    prf::cbor::StringKeyValueMap map{};
+prf::test::TestTextMap decode_writer_map(const prf::control::ResponseWriter& writer) {
+    prf::test::TestTextMap map{};
     const auto payload = writer.payload();
-    REQUIRE(prf::cbor::decode_string_map(std::vector<uint8_t>(payload.begin(), payload.end()), &map));
+    REQUIRE(prf::test::decode_text_keyed_map(payload, &map));
     return map;
 }
 
@@ -78,10 +69,10 @@ TEST_CASE("usb_interface_stats_provider_maps_status_and_counters") {
     const auto status = decode_writer_map(status_writer);
     bool usb_ready = false;
     uint64_t ip = 0u;
-    REQUIRE(find_key(status, "usb_ready") != nullptr);
-    REQUIRE(find_key(status, "ip") != nullptr);
-    REQUIRE(find_key(status, "usb_ready")->as_bool(&usb_ready));
-    REQUIRE(find_key(status, "ip")->as_uint64(&ip));
+    REQUIRE(prf::test::find_text_key(status, "usb_ready") != nullptr);
+    REQUIRE(prf::test::find_text_key(status, "ip") != nullptr);
+    REQUIRE(prf::test::find_text_key(status, "usb_ready")->as_bool(&usb_ready));
+    REQUIRE(prf::test::find_text_key(status, "ip")->as_uint64(&ip));
     CHECK(usb_ready);
     CHECK(ip == 0x0A0A0002u);
 
@@ -92,10 +83,10 @@ TEST_CASE("usb_interface_stats_provider_maps_status_and_counters") {
     const auto counters = decode_writer_map(counters_writer);
     uint64_t rx_frames = 0u;
     uint64_t tx_bytes = 0u;
-    REQUIRE(find_key(counters, "rx_frames") != nullptr);
-    REQUIRE(find_key(counters, "tx_bytes") != nullptr);
-    REQUIRE(find_key(counters, "rx_frames")->as_uint64(&rx_frames));
-    REQUIRE(find_key(counters, "tx_bytes")->as_uint64(&tx_bytes));
+    REQUIRE(prf::test::find_text_key(counters, "rx_frames") != nullptr);
+    REQUIRE(prf::test::find_text_key(counters, "tx_bytes") != nullptr);
+    REQUIRE(prf::test::find_text_key(counters, "rx_frames")->as_uint64(&rx_frames));
+    REQUIRE(prf::test::find_text_key(counters, "tx_bytes")->as_uint64(&tx_bytes));
     CHECK(rx_frames == 7u);
     CHECK(tx_bytes == 500u);
 }

@@ -6,10 +6,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "cbor/cbor.hpp"
 #include "control/limits.hpp"
 #include "control/response_writer.hpp"
 #include "net/ppp/pppos_interface_stats_provider.hpp"
+#include "tinycbor_test_utils.hpp"
 
 namespace {
 
@@ -27,19 +27,10 @@ public:
     prf::net::PpposStatusSnapshot snapshot_{};
 };
 
-const prf::cbor::Value* find_key(const prf::cbor::StringKeyValueMap& map, const std::string& key) {
-    for (const auto& [k, v] : map) {
-        if (k == key) {
-            return &v;
-        }
-    }
-    return nullptr;
-}
-
-prf::cbor::StringKeyValueMap decode_writer_map(const prf::control::ResponseWriter& writer) {
-    prf::cbor::StringKeyValueMap map{};
+prf::test::TestTextMap decode_writer_map(const prf::control::ResponseWriter& writer) {
+    prf::test::TestTextMap map{};
     const auto payload = writer.payload();
-    REQUIRE(prf::cbor::decode_string_map(std::vector<uint8_t>(payload.begin(), payload.end()), &map));
+    REQUIRE(prf::test::decode_text_keyed_map(payload, &map));
     return map;
 }
 
@@ -85,14 +76,14 @@ TEST_CASE("pppos_interface_stats_provider_maps_status_and_counters") {
     uint64_t phase = 0u;
     uint64_t line_state = 0u;
     uint64_t local_ip = 0u;
-    REQUIRE(find_key(status, "pppos_link_up") != nullptr);
-    REQUIRE(find_key(status, "pppos_phase") != nullptr);
-    REQUIRE(find_key(status, "cdc_line_state") != nullptr);
-    REQUIRE(find_key(status, "local_ip") != nullptr);
-    REQUIRE(find_key(status, "pppos_link_up")->as_bool(&ppp_link_up));
-    REQUIRE(find_key(status, "pppos_phase")->as_uint64(&phase));
-    REQUIRE(find_key(status, "cdc_line_state")->as_uint64(&line_state));
-    REQUIRE(find_key(status, "local_ip")->as_uint64(&local_ip));
+    REQUIRE(prf::test::find_text_key(status, "pppos_link_up") != nullptr);
+    REQUIRE(prf::test::find_text_key(status, "pppos_phase") != nullptr);
+    REQUIRE(prf::test::find_text_key(status, "cdc_line_state") != nullptr);
+    REQUIRE(prf::test::find_text_key(status, "local_ip") != nullptr);
+    REQUIRE(prf::test::find_text_key(status, "pppos_link_up")->as_bool(&ppp_link_up));
+    REQUIRE(prf::test::find_text_key(status, "pppos_phase")->as_uint64(&phase));
+    REQUIRE(prf::test::find_text_key(status, "cdc_line_state")->as_uint64(&line_state));
+    REQUIRE(prf::test::find_text_key(status, "local_ip")->as_uint64(&local_ip));
     CHECK(ppp_link_up);
     CHECK(phase == 6u);
     CHECK(line_state == 0x03u);
@@ -105,10 +96,10 @@ TEST_CASE("pppos_interface_stats_provider_maps_status_and_counters") {
     const auto counters = decode_writer_map(counters_writer);
     uint64_t rx_bytes = 0u;
     uint64_t tx_bytes = 0u;
-    REQUIRE(find_key(counters, "rx_bytes") != nullptr);
-    REQUIRE(find_key(counters, "tx_bytes") != nullptr);
-    REQUIRE(find_key(counters, "rx_bytes")->as_uint64(&rx_bytes));
-    REQUIRE(find_key(counters, "tx_bytes")->as_uint64(&tx_bytes));
+    REQUIRE(prf::test::find_text_key(counters, "rx_bytes") != nullptr);
+    REQUIRE(prf::test::find_text_key(counters, "tx_bytes") != nullptr);
+    REQUIRE(prf::test::find_text_key(counters, "rx_bytes")->as_uint64(&rx_bytes));
+    REQUIRE(prf::test::find_text_key(counters, "tx_bytes")->as_uint64(&tx_bytes));
     CHECK(rx_bytes == 4096u);
     CHECK(tx_bytes == 2048u);
 }

@@ -19,6 +19,31 @@ endif()
 list(APPEND CMAKE_MODULE_PATH "${REPO_ROOT}/third_party/Catch2/extras")
 include(Catch)
 
+if (NOT TARGET prf_tinycbor)
+    set(PRF_TINYCBOR_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/tinycbor-generated")
+    file(MAKE_DIRECTORY "${PRF_TINYCBOR_GEN_DIR}")
+    file(WRITE "${PRF_TINYCBOR_GEN_DIR}/tinycbor-export.h" "#ifndef CBOR_API\n#define CBOR_API\n#endif\n")
+    file(WRITE "${PRF_TINYCBOR_GEN_DIR}/tinycbor-version.h" "#define TINYCBOR_VERSION_MAJOR 7\n#define TINYCBOR_VERSION_MINOR 0\n#define TINYCBOR_VERSION_PATCH 0\n")
+
+    add_library(prf_tinycbor STATIC
+        "${REPO_ROOT}/third_party/tinycbor/src/cborencoder.c"
+        "${REPO_ROOT}/third_party/tinycbor/src/cborencoder_close_container_checked.c"
+        "${REPO_ROOT}/third_party/tinycbor/src/cborencoder_float.c"
+        "${REPO_ROOT}/third_party/tinycbor/src/cborerrorstrings.c"
+        "${REPO_ROOT}/third_party/tinycbor/src/cborparser.c"
+        "${REPO_ROOT}/third_party/tinycbor/src/cborparser_dup_string.c"
+        "${REPO_ROOT}/third_party/tinycbor/src/cborparser_float.c"
+        "${REPO_ROOT}/third_party/tinycbor/src/cborvalidation.c"
+    )
+    add_library(prf::tinycbor ALIAS prf_tinycbor)
+    target_include_directories(prf_tinycbor SYSTEM PUBLIC
+        "${REPO_ROOT}/third_party/tinycbor/src"
+        "${PRF_TINYCBOR_GEN_DIR}"
+    )
+    target_compile_features(prf_tinycbor PUBLIC c_std_11)
+    target_compile_options(prf_tinycbor PRIVATE -w)
+endif()
+
 add_executable(npr_control_unit_tests
     test_control_exchange.cpp
     test_control_interface_commands.cpp
@@ -36,6 +61,7 @@ add_executable(npr_control_unit_tests
     test_pppos_interface_stats_provider.cpp
     test_usb_interface_stats_provider.cpp
     test_platform_stubs.cpp
+    "${REPO_ROOT}/tests/tinycbor_test_utils.cpp"
     "${REPO_ROOT}/tests/test_support_logger_stub.cpp"
     "${SRC_DIR}/control/default_commands.cpp"
     "${SRC_DIR}/control/dispatcher.cpp"
@@ -76,6 +102,7 @@ add_executable(npr_control_unit_tests
 target_include_directories(npr_control_unit_tests
     PRIVATE
         "${SRC_DIR}"
+        "${REPO_ROOT}/tests"
         "${REPO_ROOT}/third_party/monocypher/src"
         "${REPO_ROOT}/third_party/monocypher/src/optional"
 )
@@ -83,6 +110,7 @@ target_include_directories(npr_control_unit_tests
 target_link_libraries(npr_control_unit_tests
     PRIVATE
         Catch2::Catch2WithMain
+        prf::tinycbor
 )
 
 target_compile_options(npr_control_unit_tests
