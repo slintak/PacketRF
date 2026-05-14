@@ -78,6 +78,11 @@ target_compile_options(npr_npr_unit_core
         -Wpedantic
 )
 
+target_link_libraries(npr_npr_unit_core
+    PUBLIC
+        prf::tinycbor
+)
+
 add_executable(npr_npr_unit_tests
     test_frame_codec.cpp
     test_ipv4_frame_path.cpp

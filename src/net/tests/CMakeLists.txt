@@ -10,6 +10,10 @@ endif()
 set(REPO_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../..")
 set(SRC_DIR "${REPO_ROOT}/src")
 
+enable_language(C)
+include("${REPO_ROOT}/cmake/tinycbor.cmake")
+prf_ensure_tinycbor_target()
+
 if (NOT TARGET Catch2::Catch2WithMain)
     add_subdirectory("${REPO_ROOT}/third_party/Catch2" "${CMAKE_CURRENT_BINARY_DIR}/third_party_catch2")
 endif()
@@ -58,6 +62,11 @@ target_compile_options(npr_net_unit_core
         -Wall
         -Wextra
         -Wpedantic
+)
+
+target_link_libraries(npr_net_unit_core
+    PUBLIC
+        prf::tinycbor
 )
 
 add_executable(npr_net_unit_tests

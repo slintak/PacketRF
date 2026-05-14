@@ -4,9 +4,10 @@
 #include <array>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
-#include "cbor/cbor.hpp"
+#include "cbor/tinycbor_helpers.hpp"
 #include "crypto/ed25519.hpp"
 
 namespace prf::crypto {
@@ -18,43 +19,45 @@ constexpr std::string_view kKeyIdSuffix = ".key_id";
 constexpr std::string_view kPublicKeySuffix = ".public_key";
 constexpr std::string_view kFlagsSuffix = ".flags";
 
-const prf::cbor::Value* find_key(const prf::cbor::StringKeyValueMap& map, std::string_view key) {
-    for (const auto& [k, value] : map) {
-        if (k == key) {
-            return &value;
-        }
+const prf::tinycbor_helpers::ScalarValue* find_key(
+    const std::unordered_map<std::string, prf::tinycbor_helpers::ScalarValue>& map,
+    std::string_view key
+) {
+    const auto it = map.find(std::string(key));
+    if (it == map.end()) {
+        return nullptr;
     }
-    return nullptr;
+    return &it->second;
 }
 
 std::string make_entry_key(const size_t idx, const std::string_view suffix) {
     return std::string("entry") + std::to_string(idx) + std::string(suffix);
 }
 
-bool parse_key_id_value(const prf::cbor::Value& value, KeyId* const out) {
+bool parse_key_id_value(const prf::tinycbor_helpers::ScalarValue& value, KeyId* const out) {
     if (out == nullptr) {
         return false;
     }
-    std::vector<uint8_t> bytes{};
-    if (!value.as_bytes(&bytes) || bytes.size() != out->size()) {
+    const auto* bytes = std::get_if<std::vector<uint8_t>>(&value);
+    if (bytes == nullptr || bytes->size() != out->size()) {
         return false;
     }
     for (size_t i = 0; i < out->size(); ++i) {
-        (*out)[i] = bytes[i];
+        (*out)[i] = (*bytes)[i];
     }
     return true;
 }
 
-bool parse_public_key_value(const prf::cbor::Value& value, Ed25519PublicKey* const out) {
+bool parse_public_key_value(const prf::tinycbor_helpers::ScalarValue& value, Ed25519PublicKey* const out) {
     if (out == nullptr) {
         return false;
     }
-    std::vector<uint8_t> bytes{};
-    if (!value.as_bytes(&bytes) || bytes.size() != out->size()) {
+    const auto* bytes = std::get_if<std::vector<uint8_t>>(&value);
+    if (bytes == nullptr || bytes->size() != out->size()) {
         return false;
     }
     for (size_t i = 0; i < out->size(); ++i) {
-        (*out)[i] = bytes[i];
+        (*out)[i] = (*bytes)[i];
     }
     return true;
 }
@@ -268,22 +271,31 @@ bool KeyringStore::ensure_loaded_locked() const {
         return false;
     }
 
-    prf::cbor::StringKeyValueMap map{};
-    if (!prf::cbor::decode_string_map(bytes, &map)) {
+    std::unordered_map<std::string, prf::tinycbor_helpers::ScalarValue> map{};
+    prf::tinycbor_helpers::TextKeyedEntries decoded_entries{};
+    if (!prf::tinycbor_helpers::decode_text_keyed_map(bytes, &decoded_entries, true)) {
         records_.clear();
         return false;
     }
-
-    const prf::cbor::Value* const count_value = find_key(map, kEntryCount);
-    uint64_t entry_count = 0u;
-    if (count_value == nullptr || !count_value->as_uint64(&entry_count)) {
-        return false;
+    for (auto& [k, v] : decoded_entries) {
+        map.insert_or_assign(std::move(k), std::move(v));
     }
 
+    const prf::tinycbor_helpers::ScalarValue* const count_value = find_key(map, kEntryCount);
+    uint64_t entry_count = 0u;
+    if (count_value == nullptr) {
+        return false;
+    }
+    const auto* count_u64 = std::get_if<uint64_t>(count_value);
+    if (count_u64 == nullptr) {
+        return false;
+    }
+    entry_count = *count_u64;
+
     for (size_t i = 0u; i < static_cast<size_t>(entry_count); ++i) {
-        const prf::cbor::Value* const id_value = find_key(map, make_entry_key(i, kKeyIdSuffix));
-        const prf::cbor::Value* const public_key_value = find_key(map, make_entry_key(i, kPublicKeySuffix));
-        const prf::cbor::Value* const flags_value = find_key(map, make_entry_key(i, kFlagsSuffix));
+        const prf::tinycbor_helpers::ScalarValue* const id_value = find_key(map, make_entry_key(i, kKeyIdSuffix));
+        const prf::tinycbor_helpers::ScalarValue* const public_key_value = find_key(map, make_entry_key(i, kPublicKeySuffix));
+        const prf::tinycbor_helpers::ScalarValue* const flags_value = find_key(map, make_entry_key(i, kFlagsSuffix));
         if (id_value == nullptr || public_key_value == nullptr) {
             return false;
         }
@@ -296,25 +308,30 @@ bool KeyringStore::ensure_loaded_locked() const {
             return false;
         }
         if (flags_value != nullptr) {
-            uint64_t flags_raw = 0u;
-            if (!flags_value->as_uint64(&flags_raw)) {
+            const auto* flags_u64 = std::get_if<uint64_t>(flags_value);
+            if (flags_u64 == nullptr) {
                 return false;
             }
+            const uint64_t flags_raw = *flags_u64;
             rec.flags = static_cast<KeyFlags>(static_cast<uint32_t>(flags_raw) & static_cast<uint32_t>(KeyFlags::ALL));
         } else {
             // Backward-compatible load path for earlier boolean-based keyring records.
-            const prf::cbor::Value* const trusted_value = find_key(map, make_entry_key(i, ".trusted"));
-            const prf::cbor::Value* const admin_value = find_key(map, make_entry_key(i, ".admin"));
-            const prf::cbor::Value* const npr_peer_value = find_key(map, make_entry_key(i, ".npr_peer"));
+            const prf::tinycbor_helpers::ScalarValue* const trusted_value = find_key(map, make_entry_key(i, ".trusted"));
+            const prf::tinycbor_helpers::ScalarValue* const admin_value = find_key(map, make_entry_key(i, ".admin"));
+            const prf::tinycbor_helpers::ScalarValue* const npr_peer_value = find_key(map, make_entry_key(i, ".npr_peer"));
             bool trusted = false;
             bool admin = false;
             bool npr_peer = false;
             if (
                 trusted_value == nullptr || admin_value == nullptr || npr_peer_value == nullptr ||
-                !trusted_value->as_bool(&trusted) || !admin_value->as_bool(&admin) || !npr_peer_value->as_bool(&npr_peer)
+                !std::holds_alternative<bool>(*trusted_value) || !std::holds_alternative<bool>(*admin_value) ||
+                !std::holds_alternative<bool>(*npr_peer_value)
             ) {
                 return false;
             }
+            trusted = std::get<bool>(*trusted_value);
+            admin = std::get<bool>(*admin_value);
+            npr_peer = std::get<bool>(*npr_peer_value);
             rec.flags = KeyFlags::NONE;
             if (trusted) {
                 rec.flags |= KeyFlags::TRUSTED;
@@ -343,24 +360,24 @@ bool KeyringStore::commit_locked() {
         return false;
     }
 
-    prf::cbor::StringKeyValueMap map{};
+    prf::tinycbor_helpers::TextKeyedEntries map{};
     map.reserve(1u + records_.size() * 3u);
-    map.emplace_back(std::string(kEntryCount), prf::cbor::Value(static_cast<uint64_t>(records_.size())));
+    map.emplace_back(std::string(kEntryCount), static_cast<uint64_t>(records_.size()));
     for (size_t i = 0u; i < records_.size(); ++i) {
         const TrustedKeyRecord& rec = records_[i];
-        map.emplace_back(make_entry_key(i, kKeyIdSuffix), prf::cbor::Value(std::vector<uint8_t>(rec.key_id.begin(), rec.key_id.end())));
+        map.emplace_back(make_entry_key(i, kKeyIdSuffix), std::vector<uint8_t>(rec.key_id.begin(), rec.key_id.end()));
         map.emplace_back(
             make_entry_key(i, kPublicKeySuffix),
-            prf::cbor::Value(std::vector<uint8_t>(rec.public_key.begin(), rec.public_key.end()))
+            std::vector<uint8_t>(rec.public_key.begin(), rec.public_key.end())
         );
         map.emplace_back(
             make_entry_key(i, kFlagsSuffix),
-            prf::cbor::Value(static_cast<uint64_t>(static_cast<uint32_t>(rec.flags & KeyFlags::ALL)))
+            static_cast<uint64_t>(static_cast<uint32_t>(rec.flags & KeyFlags::ALL))
         );
     }
 
     std::vector<uint8_t> bytes{};
-    if (!prf::cbor::encode_string_map(map, &bytes)) {
+    if (!prf::tinycbor_helpers::encode_text_keyed_map(map, &bytes)) {
         return false;
     }
 

@@ -3,6 +3,9 @@ add_executable(packetrf_fw)
 pico_set_program_name(packetrf_fw "packetrf_fw")
 pico_set_program_version(packetrf_fw "0.1.0")
 
+include("${CMAKE_SOURCE_DIR}/cmake/tinycbor.cmake")
+prf_ensure_tinycbor_target()
+
 set(PRF_CONTROL_ON_UART OFF CACHE BOOL
     "Route control to UART and logs to USB instead of the default UART logs and reserved USB control CDC")
 
@@ -73,6 +76,7 @@ target_link_libraries(packetrf_fw
         pico_stdlib
         hardware_gpio
         hardware_spi
+        prf::tinycbor
 )
 
 if (FW_ENABLE_FREERTOS)

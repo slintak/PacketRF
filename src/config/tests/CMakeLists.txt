@@ -22,7 +22,6 @@ list(APPEND CMAKE_MODULE_PATH "${REPO_ROOT}/third_party/Catch2/extras")
 include(Catch)
 
 add_library(npr_config_unit_core STATIC
-    "${SRC_DIR}/cbor/cbor.cpp"
     "${SRC_DIR}/config/config_store.cpp"
     "${SRC_DIR}/config/littlefs_recovery_policy.cpp"
     "${SRC_DIR}/config/unix_file_backend.cpp"
@@ -44,6 +43,11 @@ target_compile_options(npr_config_unit_core
         -Wall
         -Wextra
         -Wpedantic
+)
+
+target_link_libraries(npr_config_unit_core
+    PUBLIC
+        prf::tinycbor
 )
 
 add_executable(npr_config_unit_tests
