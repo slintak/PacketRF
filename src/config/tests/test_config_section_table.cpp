@@ -5,10 +5,10 @@
 
 #include "config/unix_file_backend.hpp"
 #include "test_support.hpp"
+#include "tinycbor_test_utils.hpp"
 
 namespace {
 
-using prf::cbor::StringKeyValueMap;
 using prf::config::ConfigStore;
 using prf::config::ConfigValueType;
 using prf::config::UnixFileConfigBackend;
@@ -21,10 +21,10 @@ TEST_CASE("config_schema_invalid_stored_value_falls_back_to_default_and_rewrites
     const std::filesystem::path root = make_temp_dir();
     auto backend = std::make_shared<UnixFileConfigBackend>(root);
 
-    StringKeyValueMap seeded{};
-    seeded.emplace_back("modulation_id", prf::cbor::Value(static_cast<uint64_t>(99u)));
+    prf::test::TestTextMap seeded{};
+    seeded.emplace_back("modulation_id", prf::test::TestCborValue(static_cast<uint64_t>(99u)));
     std::vector<uint8_t> seeded_bytes{};
-    REQUIRE(prf::cbor::encode_string_map(seeded, &seeded_bytes));
+    REQUIRE(prf::test::encode_text_keyed_map(seeded, &seeded_bytes));
     REQUIRE(backend->write_file_atomic("npr1.cbor", seeded_bytes));
 
     ConfigStore store(backend);

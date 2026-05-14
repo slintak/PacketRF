@@ -5,7 +5,6 @@
 #include <string>
 #include <vector>
 
-#include "cbor/cbor.hpp"
 #include "config/config_store.hpp"
 #include "config/config_value.hpp"
 #include "config/key_descriptor.hpp"

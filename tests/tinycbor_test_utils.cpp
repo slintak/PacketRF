@@ -1,5 +1,6 @@
 #include "tinycbor_test_utils.hpp"
 
+#include <algorithm>
 #include <array>
 
 #include <cbor.h>
@@ -264,6 +265,42 @@ bool encode_text_keyed_map(const TestTextMap& entries, std::vector<uint8_t>* con
     }
     for (const auto& [k, v] : entries) {
         if (cbor_encode_text_string(&map, k.data(), k.size()) != CborNoError) {
+            return false;
+        }
+        if (!encode_scalar_value(&map, v)) {
+            return false;
+        }
+    }
+    if (cbor_encoder_close_container(&root, &map) != CborNoError) {
+        return false;
+    }
+    const size_t used = cbor_encoder_get_buffer_size(&root, buffer.data());
+    out->assign(buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(used));
+    return true;
+}
+
+bool encode_unsigned_keyed_map_canonical(const TestUnsignedMap& entries, std::vector<uint8_t>* const out) {
+    if (out == nullptr) {
+        return false;
+    }
+    std::vector<std::pair<uint64_t, TestCborValue>> sorted(entries.begin(), entries.end());
+    std::sort(
+        sorted.begin(),
+        sorted.end(),
+        [](const auto& lhs, const auto& rhs) {
+            return lhs.first < rhs.first;
+        }
+    );
+
+    std::array<uint8_t, 2048> buffer{};
+    CborEncoder root{};
+    cbor_encoder_init(&root, buffer.data(), buffer.size(), 0);
+    CborEncoder map{};
+    if (cbor_encoder_create_map(&root, &map, sorted.size()) != CborNoError) {
+        return false;
+    }
+    for (const auto& [k, v] : sorted) {
+        if (cbor_encode_uint(&map, k) != CborNoError) {
             return false;
         }
         if (!encode_scalar_value(&map, v)) {

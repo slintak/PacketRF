@@ -47,6 +47,7 @@ using TestTextMap = std::vector<std::pair<std::string, TestCborValue>>;
 using TestUnsignedMap = std::vector<std::pair<uint64_t, TestCborValue>>;
 
 [[nodiscard]] bool encode_text_keyed_map(const TestTextMap& entries, std::vector<uint8_t>* out);
+[[nodiscard]] bool encode_unsigned_keyed_map_canonical(const TestUnsignedMap& entries, std::vector<uint8_t>* out);
 [[nodiscard]] bool encode_control_request_payload(
     std::string_view command_path,
     const TestTextMap& args,

@@ -8,7 +8,6 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "cbor/cbor.hpp"
 #include "config/backend.hpp"
 #include "config/config_store.hpp"
 #include "control/config_helpers.hpp"
@@ -16,6 +15,7 @@
 #include "control/request_args.hpp"
 #include "control/tests/control_test_support.hpp"
 #include "npr/config.hpp"
+#include "tinycbor_test_utils.hpp"
 
 namespace {
 
@@ -56,21 +56,16 @@ private:
     size_t write_attempts_ = 0u;
 };
 
-const prf::cbor::Value* find_key(const prf::cbor::StringKeyValueMap& map, const std::string_view key) {
-    for (const auto& [name, value] : map) {
-        if (name == key) {
-            return &value;
-        }
-    }
-    return nullptr;
+const prf::test::TestCborValue* find_key(const prf::test::TestTextMap& map, const std::string_view key) {
+    return prf::test::find_text_key(map, std::string(key));
 }
 
-prf::cbor::StringKeyValueMap decode_writer_payload(prf::control::ResponseWriter* const writer) {
+prf::test::TestTextMap decode_writer_payload(prf::control::ResponseWriter* const writer) {
     REQUIRE(writer != nullptr);
     const std::span<const uint8_t> payload = writer->payload();
     std::vector<uint8_t> bytes(payload.begin(), payload.end());
-    prf::cbor::StringKeyValueMap map{};
-    REQUIRE(prf::control::test::decode_data_values_map_payload(bytes, &map));
+    prf::test::TestTextMap map{};
+    REQUIRE(prf::test::decode_control_data_values_map(bytes, &map));
     return map;
 }
 
@@ -80,7 +75,7 @@ struct RequestArgsFixture final {
     std::array<std::string, N> strings{};
     std::array<std::vector<uint8_t>, N> bytes{};
 
-    std::span<const prf::control::RequestArgView> build(const prf::cbor::StringKeyValueMap& input) {
+    std::span<const prf::control::RequestArgView> build(const prf::test::TestTextMap& input) {
         REQUIRE(input.size() <= args.size());
 
         size_t count = 0u;
@@ -121,79 +116,7 @@ struct RequestArgsFixture final {
 
 }  // namespace
 
-TEST_CASE("control_helpers.convert_between_cbor_and_config_values") {
-    SECTION("cbor_to_config_value maps supported scalar and byte types") {
-        prf::config::ConfigValue out{};
-        REQUIRE(prf::control::cbor_to_config_value(prf::cbor::Value(true), &out));
-        bool b = false;
-        REQUIRE(out.as_bool(&b));
-        CHECK(b);
-
-        REQUIRE(prf::control::cbor_to_config_value(prf::cbor::Value(int64_t{-7}), &out));
-        int64_t i = 0;
-        REQUIRE(out.as_int64(&i));
-        CHECK(i == -7);
-
-        REQUIRE(prf::control::cbor_to_config_value(prf::cbor::Value(uint64_t{9}), &out));
-        uint64_t u = 0;
-        REQUIRE(out.as_uint64(&u));
-        CHECK(u == 9u);
-
-        REQUIRE(prf::control::cbor_to_config_value(prf::cbor::Value(437.5), &out));
-        double d = 0.0;
-        REQUIRE(out.as_double(&d));
-        CHECK(d == 437.5);
-
-        REQUIRE(prf::control::cbor_to_config_value(prf::cbor::Value(std::string("OK1ABC")), &out));
-        std::string s{};
-        REQUIRE(out.as_string(&s));
-        CHECK(s == "OK1ABC");
-
-        REQUIRE(prf::control::cbor_to_config_value(prf::cbor::Value(std::vector<uint8_t>{0x01u, 0x02u}), &out));
-        std::vector<uint8_t> bytes{};
-        REQUIRE(out.as_bytes(&bytes));
-        CHECK(bytes == std::vector<uint8_t>{0x01u, 0x02u});
-    }
-
-    SECTION("ip4 schema keeps uint64 wire format while constraining value range") {
-        const prf::config::SectionKeySpec ip4_spec{
-            "gateway",
-            prf::config::ConfigValue(uint64_t{0}),
-            nullptr,
-            prf::config::ConfigSchemaType::Ip4,
-        };
-        prf::config::ConfigValue out{};
-        REQUIRE(prf::control::cbor_to_config_value(
-            prf::cbor::Value(uint64_t{0xC0A80001u}),
-            &ip4_spec,
-            &out
-        ));
-        uint64_t raw = 0u;
-        REQUIRE(out.as_uint64(&raw));
-        CHECK(raw == 0xC0A80001u);
-
-        prf::cbor::Value cbor_out{};
-        REQUIRE(prf::control::config_to_cbor_value(out, &ip4_spec, &cbor_out));
-        uint64_t encoded = 0u;
-        REQUIRE(cbor_out.as_uint64(&encoded));
-        CHECK(encoded == 0xC0A80001u);
-    }
-
-    SECTION("config_to_cbor_value maps supported types back to cbor") {
-        prf::cbor::Value out{};
-        REQUIRE(prf::control::config_to_cbor_value(prf::config::ConfigValue(std::string("OK5VAS-RP")), &out));
-        std::string s{};
-        REQUIRE(out.as_string(&s));
-        CHECK(s == "OK5VAS-RP");
-
-        REQUIRE(prf::control::config_to_cbor_value(prf::config::ConfigValue(uint64_t{123}), &out));
-        uint64_t u = 0;
-        REQUIRE(out.as_uint64(&u));
-        CHECK(u == 123u);
-    }
-}
-
-TEST_CASE("control_helpers.encode_section_exports_current_config_values") {
+TEST_CASE("control_helpers.encode_section_wire_values_exports_current_config_values") {
     auto backend = std::make_shared<InMemoryBackend>();
     prf::config::ConfigStore store(backend);
     npr::cfg::NprConfigSection config(store.open_section(npr::cfg::make_npr_section_schema("npr1")));
@@ -201,8 +124,11 @@ TEST_CASE("control_helpers.encode_section_exports_current_config_values") {
     REQUIRE(config.set<npr::cfg::CenterFrequencyMhz>(437.125));
     REQUIRE(config.raw_view().commit());
 
-    prf::cbor::StringKeyValueMap map{};
-    REQUIRE(prf::control::encode_section(config, &map));
+    std::array<uint8_t, 512> buffer{};
+    prf::control::ResponseWriter response{std::span<uint8_t>(buffer)};
+    REQUIRE(response.wire_start_map(config.raw_view().key_specs().size()));
+    REQUIRE(prf::control::encode_section_wire_values(config, &response));
+    const auto map = decode_writer_payload(&response);
 
     std::string callsign{};
     REQUIRE(find_key(map, "callsign") != nullptr);
@@ -215,15 +141,18 @@ TEST_CASE("control_helpers.encode_section_exports_current_config_values") {
     CHECK(freq == 437.125);
 }
 
-TEST_CASE("control_helpers.encode_section_exports_master_pool_key") {
+TEST_CASE("control_helpers.encode_section_wire_values_exports_master_pool_key") {
     auto backend = std::make_shared<InMemoryBackend>();
     prf::config::ConfigStore store(backend);
     npr::cfg::NprConfigSection config(store.open_section(npr::cfg::make_npr_section_schema("npr1")));
     REQUIRE(config.set<npr::cfg::MasterPool>("pool3"));
     REQUIRE(config.raw_view().commit());
 
-    prf::cbor::StringKeyValueMap map{};
-    REQUIRE(prf::control::encode_section(config, &map));
+    std::array<uint8_t, 512> buffer{};
+    prf::control::ResponseWriter response{std::span<uint8_t>(buffer)};
+    REQUIRE(response.wire_start_map(config.raw_view().key_specs().size()));
+    REQUIRE(prf::control::encode_section_wire_values(config, &response));
+    const auto map = decode_writer_payload(&response);
 
     std::string master_pool{};
     REQUIRE(find_key(map, "master_pool") != nullptr);
@@ -238,8 +167,8 @@ TEST_CASE("control_helpers.apply_section_update_commits_and_returns_current_snap
     REQUIRE(config.set<npr::cfg::Callsign>("N0CALL"));
     REQUIRE(config.raw_view().commit());
 
-    prf::cbor::StringKeyValueMap args{
-        {"callsign", prf::cbor::Value(std::string("OK5VAS-RP"))},
+    prf::test::TestTextMap args{
+        {"callsign", prf::test::TestCborValue(std::string("OK5VAS-RP"))},
     };
     RequestArgsFixture<1> arg_fixture{};
     const prf::control::Request request{
@@ -264,9 +193,9 @@ TEST_CASE("control_helpers.apply_section_update_accepts_pool_string_values") {
     prf::config::ConfigStore store(backend);
     npr::cfg::NprConfigSection config(store.open_section(npr::cfg::make_npr_section_schema("npr1")));
 
-    prf::cbor::StringKeyValueMap args{
-        {"master_pool", prf::cbor::Value(std::string("pool2"))},
-        {"slave_requested_ip_size", prf::cbor::Value(uint64_t{1})},
+    prf::test::TestTextMap args{
+        {"master_pool", prf::test::TestCborValue(std::string("pool2"))},
+        {"slave_requested_ip_size", prf::test::TestCborValue(uint64_t{1})},
     };
     RequestArgsFixture<2> arg_fixture{};
     const prf::control::Request request{
@@ -302,10 +231,10 @@ TEST_CASE("control_helpers.apply_section_update_accepts_non_negative_int64_for_u
     prf::config::ConfigStore store(backend);
     npr::cfg::NprConfigSection config(store.open_section(npr::cfg::make_npr_section_schema("npr1")));
 
-    prf::cbor::StringKeyValueMap args{
-        {"modulation_id", prf::cbor::Value(int64_t{24})},
-        {"network_id", prf::cbor::Value(int64_t{10})},
-        {"tx_power_raw", prf::cbor::Value(int64_t{1})},
+    prf::test::TestTextMap args{
+        {"modulation_id", prf::test::TestCborValue(int64_t{24})},
+        {"network_id", prf::test::TestCborValue(int64_t{10})},
+        {"tx_power_raw", prf::test::TestCborValue(int64_t{1})},
     };
     RequestArgsFixture<3> arg_fixture{};
     const prf::control::Request request{
@@ -334,9 +263,9 @@ TEST_CASE("control_helpers.apply_section_update_accepts_double_for_npr_frequency
     prf::config::ConfigStore store(backend);
     npr::cfg::NprConfigSection config(store.open_section(npr::cfg::make_npr_section_schema("npr1")));
 
-    prf::cbor::StringKeyValueMap args{
-        {"center_frequency_mhz", prf::cbor::Value(437.0)},
-        {"freq_shift_mhz", prf::cbor::Value(-6.2)},
+    prf::test::TestTextMap args{
+        {"center_frequency_mhz", prf::test::TestCborValue(437.0)},
+        {"freq_shift_mhz", prf::test::TestCborValue(-6.2)},
     };
     RequestArgsFixture<2> arg_fixture{};
     const prf::control::Request request{
@@ -359,8 +288,8 @@ TEST_CASE("control_helpers.apply_section_update_accepts_double_for_npr_frequency
     CHECK(shift < -6.199);
 
     // Explicit zero shift must also be accepted (regression guard for HIL path).
-    prf::cbor::StringKeyValueMap zero_args{
-        {"freq_shift_mhz", prf::cbor::Value(0.0)},
+    prf::test::TestTextMap zero_args{
+        {"freq_shift_mhz", prf::test::TestCborValue(0.0)},
     };
     RequestArgsFixture<1> zero_arg_fixture{};
     const prf::control::Request zero_request{
@@ -381,7 +310,7 @@ TEST_CASE("control_helpers.apply_section_update_rejects_empty_requests") {
     auto backend = std::make_shared<InMemoryBackend>();
     prf::config::ConfigStore store(backend);
     npr::cfg::NprConfigSection config(store.open_section(npr::cfg::make_npr_section_schema("npr1")));
-    prf::cbor::StringKeyValueMap args{};
+    prf::test::TestTextMap args{};
     RequestArgsFixture<0> arg_fixture{};
     const prf::control::Request request{
         .path = "/interface/np2/set",
@@ -402,9 +331,9 @@ TEST_CASE("control_helpers.apply_section_update_keeps_live_state_when_one_key_is
     REQUIRE(config.set<npr::cfg::CenterFrequencyMhz>(437.125));
     REQUIRE(config.raw_view().commit());
 
-    prf::cbor::StringKeyValueMap args{
-        {"callsign", prf::cbor::Value(std::string("OK1ABC"))},
-        {"center_frequency_mhz", prf::cbor::Value(std::string("invalid-type"))},
+    prf::test::TestTextMap args{
+        {"callsign", prf::test::TestCborValue(std::string("OK1ABC"))},
+        {"center_frequency_mhz", prf::test::TestCborValue(std::string("invalid-type"))},
     };
     RequestArgsFixture<2> arg_fixture{};
     const prf::control::Request request{
@@ -435,8 +364,8 @@ TEST_CASE("control_helpers.apply_section_update_keeps_live_state_when_commit_fai
 
     backend->set_fail_writes(true);
 
-    prf::cbor::StringKeyValueMap args{
-        {"callsign", prf::cbor::Value(std::string("OK1ABC"))},
+    prf::test::TestTextMap args{
+        {"callsign", prf::test::TestCborValue(std::string("OK1ABC"))},
     };
     RequestArgsFixture<1> arg_fixture{};
     const prf::control::Request request{
@@ -460,9 +389,9 @@ TEST_CASE("control_helpers.read_request_args_support_bool_and_fixed_bytes") {
         0x00u, 0x11u, 0x22u, 0x33u, 0x44u, 0x55u, 0x66u, 0x77u,
         0x88u, 0x99u, 0xAAu, 0xBBu, 0xCCu, 0xDDu, 0xEEu, 0xFFu,
     };
-    prf::cbor::StringKeyValueMap args{
-        {"trusted", prf::cbor::Value(true)},
-        {"key_id", prf::cbor::Value(std::vector<uint8_t>(expected.begin(), expected.end()))},
+    prf::test::TestTextMap args{
+        {"trusted", prf::test::TestCborValue(true)},
+        {"key_id", prf::test::TestCborValue(std::vector<uint8_t>(expected.begin(), expected.end()))},
     };
     RequestArgsFixture<2> arg_fixture{};
     const prf::control::Request request{

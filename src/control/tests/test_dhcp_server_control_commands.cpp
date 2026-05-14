@@ -141,7 +141,7 @@ std::vector<uint8_t> make_post_request(const std::string& path, const std::vecto
 
 std::vector<uint8_t> encode_control_request(const std::string_view command_path) {
     std::vector<uint8_t> out{};
-    REQUIRE(prf::control::test::encode_control_request_payload(command_path, {}, &out));
+    REQUIRE(prf::test::encode_control_request_payload(command_path, {}, &out));
     return out;
 }
 

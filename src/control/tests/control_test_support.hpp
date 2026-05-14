@@ -2,324 +2,24 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <span>
 #include <string_view>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "cbor/cbor.hpp"
 #include "control/control_services.hpp"
 #include "control/limits.hpp"
 #include "control/protocol/wire_format.hpp"
 #include "cose/cose.hpp"
 #include "crypto/ed25519.hpp"
 #include "crypto/key_service.hpp"
+#include "tinycbor_test_utils.hpp"
 
 namespace prf::control::test {
 namespace {
-
-inline void append_type_and_length(const uint8_t major, const uint64_t value, std::vector<uint8_t>* const out) {
-    if (value <= 23u) {
-        out->push_back(static_cast<uint8_t>((major << 5) | static_cast<uint8_t>(value)));
-        return;
-    }
-    if (value <= std::numeric_limits<uint8_t>::max()) {
-        out->push_back(static_cast<uint8_t>((major << 5) | 24u));
-        out->push_back(static_cast<uint8_t>(value));
-        return;
-    }
-    if (value <= std::numeric_limits<uint16_t>::max()) {
-        out->push_back(static_cast<uint8_t>((major << 5) | 25u));
-        out->push_back(static_cast<uint8_t>((value >> 8) & 0xFFu));
-        out->push_back(static_cast<uint8_t>(value & 0xFFu));
-        return;
-    }
-    if (value <= std::numeric_limits<uint32_t>::max()) {
-        out->push_back(static_cast<uint8_t>((major << 5) | 26u));
-        out->push_back(static_cast<uint8_t>((value >> 24) & 0xFFu));
-        out->push_back(static_cast<uint8_t>((value >> 16) & 0xFFu));
-        out->push_back(static_cast<uint8_t>((value >> 8) & 0xFFu));
-        out->push_back(static_cast<uint8_t>(value & 0xFFu));
-        return;
-    }
-    out->push_back(static_cast<uint8_t>((major << 5) | 27u));
-    out->push_back(static_cast<uint8_t>((value >> 56) & 0xFFu));
-    out->push_back(static_cast<uint8_t>((value >> 48) & 0xFFu));
-    out->push_back(static_cast<uint8_t>((value >> 40) & 0xFFu));
-    out->push_back(static_cast<uint8_t>((value >> 32) & 0xFFu));
-    out->push_back(static_cast<uint8_t>((value >> 24) & 0xFFu));
-    out->push_back(static_cast<uint8_t>((value >> 16) & 0xFFu));
-    out->push_back(static_cast<uint8_t>((value >> 8) & 0xFFu));
-    out->push_back(static_cast<uint8_t>(value & 0xFFu));
-}
-
-inline void append_text(std::string_view value, std::vector<uint8_t>* const out) {
-    append_type_and_length(3u, value.size(), out);
-    out->insert(out->end(), value.begin(), value.end());
-}
-
-inline bool append_scalar_value(const prf::cbor::Value& value, std::vector<uint8_t>* const out) {
-    bool b = false;
-    int64_t i = 0;
-    uint64_t u = 0;
-    double d = 0.0;
-    std::string s{};
-    std::vector<uint8_t> bytes{};
-
-    if (value.as_bool(&b)) {
-        out->push_back(static_cast<uint8_t>((7u << 5) | (b ? 21u : 20u)));
-        return true;
-    }
-    if (value.as_int64(&i)) {
-        if (i >= 0) {
-            append_type_and_length(0u, static_cast<uint64_t>(i), out);
-        } else {
-            append_type_and_length(1u, static_cast<uint64_t>(-(i + 1)), out);
-        }
-        return true;
-    }
-    if (value.as_uint64(&u)) {
-        append_type_and_length(0u, u, out);
-        return true;
-    }
-    if (value.as_double(&d)) {
-        out->push_back(static_cast<uint8_t>((7u << 5) | 27u));
-        const uint64_t bits = std::bit_cast<uint64_t>(d);
-        out->push_back(static_cast<uint8_t>((bits >> 56) & 0xFFu));
-        out->push_back(static_cast<uint8_t>((bits >> 48) & 0xFFu));
-        out->push_back(static_cast<uint8_t>((bits >> 40) & 0xFFu));
-        out->push_back(static_cast<uint8_t>((bits >> 32) & 0xFFu));
-        out->push_back(static_cast<uint8_t>((bits >> 24) & 0xFFu));
-        out->push_back(static_cast<uint8_t>((bits >> 16) & 0xFFu));
-        out->push_back(static_cast<uint8_t>((bits >> 8) & 0xFFu));
-        out->push_back(static_cast<uint8_t>(bits & 0xFFu));
-        return true;
-    }
-    if (value.as_string(&s)) {
-        append_text(s, out);
-        return true;
-    }
-    if (value.as_bytes(&bytes)) {
-        append_type_and_length(2u, bytes.size(), out);
-        out->insert(out->end(), bytes.begin(), bytes.end());
-        return true;
-    }
-    return false;
-}
-
-inline bool decode_additional_u64(std::span<const uint8_t> bytes, size_t* const cursor, const uint8_t additional, uint64_t* const out) {
-    if (cursor == nullptr || out == nullptr) {
-        return false;
-    }
-    if (additional <= 23u) {
-        *out = additional;
-        return true;
-    }
-    if (additional == 24u) {
-        if (*cursor >= bytes.size()) {
-            return false;
-        }
-        *out = bytes[*cursor];
-        *cursor += 1u;
-        return true;
-    }
-    if (additional == 25u) {
-        if ((bytes.size() - *cursor) < 2u) {
-            return false;
-        }
-        *out = (static_cast<uint64_t>(bytes[*cursor]) << 8u) | static_cast<uint64_t>(bytes[*cursor + 1u]);
-        *cursor += 2u;
-        return true;
-    }
-    if (additional == 26u) {
-        if ((bytes.size() - *cursor) < 4u) {
-            return false;
-        }
-        *out = (static_cast<uint64_t>(bytes[*cursor]) << 24u) |
-               (static_cast<uint64_t>(bytes[*cursor + 1u]) << 16u) |
-               (static_cast<uint64_t>(bytes[*cursor + 2u]) << 8u) |
-               static_cast<uint64_t>(bytes[*cursor + 3u]);
-        *cursor += 4u;
-        return true;
-    }
-    if (additional == 27u) {
-        if ((bytes.size() - *cursor) < 8u) {
-            return false;
-        }
-        *out = (static_cast<uint64_t>(bytes[*cursor]) << 56u) |
-               (static_cast<uint64_t>(bytes[*cursor + 1u]) << 48u) |
-               (static_cast<uint64_t>(bytes[*cursor + 2u]) << 40u) |
-               (static_cast<uint64_t>(bytes[*cursor + 3u]) << 32u) |
-               (static_cast<uint64_t>(bytes[*cursor + 4u]) << 24u) |
-               (static_cast<uint64_t>(bytes[*cursor + 5u]) << 16u) |
-               (static_cast<uint64_t>(bytes[*cursor + 6u]) << 8u) |
-               static_cast<uint64_t>(bytes[*cursor + 7u]);
-        *cursor += 8u;
-        return true;
-    }
-    return false;
-}
-
-inline bool skip_cbor_item(std::span<const uint8_t> bytes, size_t* const cursor) {
-    if (cursor == nullptr || *cursor >= bytes.size()) {
-        return false;
-    }
-    const uint8_t head = bytes[*cursor];
-    *cursor += 1u;
-    const uint8_t major = static_cast<uint8_t>(head >> 5u);
-    const uint8_t additional = static_cast<uint8_t>(head & 0x1Fu);
-    uint64_t count = 0u;
-
-    if (major == 0u || major == 1u) {
-        return decode_additional_u64(bytes, cursor, additional, &count);
-    }
-    if (major == 2u || major == 3u) {
-        if (!decode_additional_u64(bytes, cursor, additional, &count)) {
-            return false;
-        }
-        if (count > (bytes.size() - *cursor)) {
-            return false;
-        }
-        *cursor += static_cast<size_t>(count);
-        return true;
-    }
-    if (major == 4u) {
-        if (!decode_additional_u64(bytes, cursor, additional, &count)) {
-            return false;
-        }
-        for (uint64_t i = 0u; i < count; ++i) {
-            if (!skip_cbor_item(bytes, cursor)) {
-                return false;
-            }
-        }
-        return true;
-    }
-    if (major == 5u) {
-        if (!decode_additional_u64(bytes, cursor, additional, &count)) {
-            return false;
-        }
-        for (uint64_t i = 0u; i < count; ++i) {
-            if (!skip_cbor_item(bytes, cursor) || !skip_cbor_item(bytes, cursor)) {
-                return false;
-            }
-        }
-        return true;
-    }
-    if (major == 7u) {
-        if (additional <= 23u) {
-            return true;
-        }
-        if (additional == 24u) {
-            if (*cursor >= bytes.size()) {
-                return false;
-            }
-            *cursor += 1u;
-            return true;
-        }
-        if (additional == 25u) {
-            if ((bytes.size() - *cursor) < 2u) {
-                return false;
-            }
-            *cursor += 2u;
-            return true;
-        }
-        if (additional == 26u) {
-            if ((bytes.size() - *cursor) < 4u) {
-                return false;
-            }
-            *cursor += 4u;
-            return true;
-        }
-        if (additional == 27u) {
-            if ((bytes.size() - *cursor) < 8u) {
-                return false;
-            }
-            *cursor += 8u;
-            return true;
-        }
-    }
-    return false;
-}
-
-inline bool decode_data_values_map_payload(
-    const std::vector<uint8_t>& payload,
-    prf::cbor::StringKeyValueMap* const out_values
-) {
-    if (out_values == nullptr) {
-        return false;
-    }
-    out_values->clear();
-    if (prf::cbor::decode_string_map(payload, out_values)) {
-        return true;
-    }
-
-    const std::span<const uint8_t> bytes(payload.data(), payload.size());
-    size_t cursor = 0u;
-    if (bytes.empty()) {
-        return false;
-    }
-    const uint8_t head = bytes[cursor++];
-    if ((head >> 5u) != 5u) {
-        return false;
-    }
-    uint64_t pair_count = 0u;
-    if (!decode_additional_u64(bytes, &cursor, static_cast<uint8_t>(head & 0x1Fu), &pair_count)) {
-        return false;
-    }
-
-    uint64_t kind_value = 0xFFFFFFFFu;
-    size_t values_start = 0u;
-    size_t values_end = 0u;
-    for (uint64_t i = 0u; i < pair_count; ++i) {
-        if (cursor >= bytes.size()) {
-            return false;
-        }
-        const uint8_t key_head = bytes[cursor++];
-        if ((key_head >> 5u) != 0u) {
-            return false;
-        }
-        uint64_t key = 0u;
-        if (!decode_additional_u64(bytes, &cursor, static_cast<uint8_t>(key_head & 0x1Fu), &key)) {
-            return false;
-        }
-
-        const size_t value_start = cursor;
-        if (key == 1u) {
-            if (cursor >= bytes.size()) {
-                return false;
-            }
-            const uint8_t value_head = bytes[cursor++];
-            if ((value_head >> 5u) != 0u) {
-                return false;
-            }
-            if (!decode_additional_u64(bytes, &cursor, static_cast<uint8_t>(value_head & 0x1Fu), &kind_value)) {
-                return false;
-            }
-            continue;
-        }
-        if (!skip_cbor_item(bytes, &cursor)) {
-            return false;
-        }
-        if (key == 30u) {
-            values_start = value_start;
-            values_end = cursor;
-        }
-    }
-
-    if (kind_value != static_cast<uint64_t>(prf::control::protocol::wire::Kind::Data) ||
-        values_start >= values_end || values_end > bytes.size()) {
-        return false;
-    }
-
-    std::vector<uint8_t> values_bytes(bytes.begin() + static_cast<std::ptrdiff_t>(values_start), bytes.begin() + static_cast<std::ptrdiff_t>(values_end));
-    return prf::cbor::decode_string_map(values_bytes, out_values);
-}
-
 }  // namespace
 
 class FakeClock final : public prf::control::IClock {
@@ -544,19 +244,19 @@ public:
         const uint16_t content_format,
         std::span<const uint8_t> nonce = {}
     ) const {
-        prf::cbor::UnsignedKeyValueMap protected_map{};
-        protected_map.emplace_back(1u, prf::cbor::Value(static_cast<int64_t>(prf::cose::kCoseAlgEdDSA)));
-        protected_map.emplace_back(3u, prf::cbor::Value(static_cast<uint64_t>(content_format)));
-        protected_map.emplace_back(4u, prf::cbor::Value(std::vector<uint8_t>(admin_key_id_.begin(), admin_key_id_.end())));
+        prf::test::TestUnsignedMap protected_map{};
+        protected_map.emplace_back(1u, prf::test::TestCborValue(static_cast<int64_t>(prf::cose::kCoseAlgEdDSA)));
+        protected_map.emplace_back(3u, prf::test::TestCborValue(static_cast<uint64_t>(content_format)));
+        protected_map.emplace_back(4u, prf::test::TestCborValue(std::vector<uint8_t>(admin_key_id_.begin(), admin_key_id_.end())));
         if (!nonce.empty()) {
             protected_map.emplace_back(
                 prf::cose::kPacketRfHeaderNonce,
-                prf::cbor::Value(std::vector<uint8_t>(nonce.begin(), nonce.end()))
+                prf::test::TestCborValue(std::vector<uint8_t>(nonce.begin(), nonce.end()))
             );
         }
 
         std::vector<uint8_t> protected_headers{};
-        REQUIRE(prf::cbor::encode_unsigned_map_canonical(protected_map, &protected_headers));
+        REQUIRE(prf::test::encode_unsigned_keyed_map_canonical(protected_map, &protected_headers));
         std::array<uint8_t, prf::control::kControlMaxWireBytes + 128u> tbs_storage{};
         std::span<const uint8_t> tbs{};
         REQUIRE(prf::cose::cose_sign1_tbs_into(protected_headers, payload, std::span<uint8_t>(tbs_storage), &tbs));
@@ -584,22 +284,22 @@ public:
         std::span<const uint8_t> nonce,
         const uint8_t bootstrap_code
     ) const {
-        prf::cbor::UnsignedKeyValueMap protected_map{};
-        protected_map.emplace_back(1u, prf::cbor::Value(static_cast<int64_t>(prf::cose::kCoseAlgEdDSA)));
-        protected_map.emplace_back(3u, prf::cbor::Value(static_cast<uint64_t>(content_format)));
-        protected_map.emplace_back(4u, prf::cbor::Value(std::vector<uint8_t>(admin_key_id_.begin(), admin_key_id_.end())));
+        prf::test::TestUnsignedMap protected_map{};
+        protected_map.emplace_back(1u, prf::test::TestCborValue(static_cast<int64_t>(prf::cose::kCoseAlgEdDSA)));
+        protected_map.emplace_back(3u, prf::test::TestCborValue(static_cast<uint64_t>(content_format)));
+        protected_map.emplace_back(4u, prf::test::TestCborValue(std::vector<uint8_t>(admin_key_id_.begin(), admin_key_id_.end())));
         protected_map.emplace_back(
             prf::cose::kPacketRfHeaderNonce,
-            prf::cbor::Value(std::vector<uint8_t>(nonce.begin(), nonce.end()))
+            prf::test::TestCborValue(std::vector<uint8_t>(nonce.begin(), nonce.end()))
         );
-        protected_map.emplace_back(prf::cose::kPacketRfHeaderBootstrapCode, prf::cbor::Value(static_cast<uint64_t>(bootstrap_code)));
+        protected_map.emplace_back(prf::cose::kPacketRfHeaderBootstrapCode, prf::test::TestCborValue(static_cast<uint64_t>(bootstrap_code)));
         protected_map.emplace_back(
             prf::cose::kPacketRfHeaderBootstrapKey,
-            prf::cbor::Value(std::vector<uint8_t>(admin_keys_.public_key.begin(), admin_keys_.public_key.end()))
+            prf::test::TestCborValue(std::vector<uint8_t>(admin_keys_.public_key.begin(), admin_keys_.public_key.end()))
         );
 
         std::vector<uint8_t> protected_headers{};
-        REQUIRE(prf::cbor::encode_unsigned_map_canonical(protected_map, &protected_headers));
+        REQUIRE(prf::test::encode_unsigned_keyed_map_canonical(protected_map, &protected_headers));
         std::array<uint8_t, prf::control::kControlMaxWireBytes + 128u> tbs_storage{};
         std::span<const uint8_t> tbs{};
         REQUIRE(prf::cose::cose_sign1_tbs_into(protected_headers, payload, std::span<uint8_t>(tbs_storage), &tbs));
@@ -636,35 +336,6 @@ private:
     bool admin_key_is_admin_ = false;
     std::vector<prf::crypto::TrustedKeyRecord> records_{};
 };
-
-inline bool encode_control_request_payload(
-    const std::string_view command_path,
-    const prf::cbor::StringKeyValueMap& args,
-    std::vector<uint8_t>* const out_payload
-) {
-    if (out_payload == nullptr || command_path.empty()) {
-        return false;
-    }
-    out_payload->clear();
-
-    append_type_and_length(5u, args.empty() ? 1u : 2u, out_payload);
-    append_type_and_length(0u, 0u, out_payload);  // 0=path
-    append_text(command_path, out_payload);
-
-    if (!args.empty()) {
-        append_type_and_length(0u, 1u, out_payload);  // 1=args
-        append_type_and_length(5u, args.size(), out_payload);
-        for (const auto& [key, value] : args) {
-            append_text(key, out_payload);
-            if (!append_scalar_value(value, out_payload)) {
-                out_payload->clear();
-                return false;
-            }
-        }
-    }
-
-    return true;
-}
 
 inline std::vector<uint8_t> extract_payload_from_datagram(
     const std::vector<uint8_t>& datagram,

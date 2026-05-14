@@ -97,7 +97,7 @@ struct OwnedControlFrame final {
 
 std::vector<uint8_t> encode_control_request(const std::string_view command_path) {
     std::vector<uint8_t> payload{};
-    REQUIRE(prf::control::test::encode_control_request_payload(command_path, {}, &payload));
+    REQUIRE(prf::test::encode_control_request_payload(command_path, {}, &payload));
     return payload;
 }
 
