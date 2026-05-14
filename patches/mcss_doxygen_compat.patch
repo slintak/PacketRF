@@ -42,3 +42,22 @@ index 008c197e..655bf6f3 100755
                          # Print a warning in case these are documented
                          if (''.join(memberdef.find('briefdescription').itertext()).strip() or ''.join(memberdef.find('detaileddescription').itertext()).strip()):
                              logging.warning("{}: doxygen is unable to cross-link {}, ignoring, sorry".format(state.current, memberdef.find('definition').text))
+@@ -3765,10 +3778,15 @@ def parse_index_xml(state: State, xml):
+     # Add child pages to their parent pages. The user-defined order matters, so
+     # preserve it.
+     for parent, children in orphan_pages.items():
+-        assert parent in entries
++        if parent not in entries:
++            logging.warning("{}: missing parent '{}' for child pages in index, skipping".format(state.current, parent))
++            continue
+         compound = state.compounds[parent]
+         for child in compound.children:
+-            entries[parent].children += [children[child]]
++            if child not in children:
++                logging.warning("{}: page child '{}' of parent '{}' missing in orphan map, skipping".format(state.current, child, parent))
++                continue
++            entries[parent].children += [children[child]]
+
+ 
+    # Add children to their parents, if the parents exist
+     for parent, children in orphans.items():
