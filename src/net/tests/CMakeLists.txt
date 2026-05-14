@@ -22,7 +22,6 @@ list(APPEND CMAKE_MODULE_PATH "${REPO_ROOT}/third_party/Catch2/extras")
 include(Catch)
 
 add_library(npr_net_unit_core STATIC
-    "${SRC_DIR}/cbor/cbor.cpp"
     "${SRC_DIR}/config/config_store.cpp"
     "${SRC_DIR}/config/unix_file_backend.cpp"
     "${SRC_DIR}/net/dhcps/dhcp_server.cpp"
