@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - master
-      - dev
     tags:
       - "v*"
+  pull_request:
+    branches:
+      - master
   workflow_dispatch:
 
 permissions:
@@ -579,7 +581,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
         with:
+          fetch-depth: 0
           submodules: recursive
+
+      - name: Mark workspace as safe Git directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Build docs
         shell: bash
