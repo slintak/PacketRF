@@ -31,6 +31,7 @@ add_executable(npr_control_unit_tests
     test_pool_control_commands.cpp
     test_control_helpers.cpp
     test_control_fuzz_like.cpp
+    test_cose_decode_contract.cpp
     test_response_writer_wire.cpp
     test_control_schema.cpp
     test_message_decoder.cpp

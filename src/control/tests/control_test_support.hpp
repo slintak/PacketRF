@@ -326,6 +326,7 @@ public:
     }
 
     const prf::crypto::KeyId& admin_key_id() const { return admin_key_id_; }
+    const prf::crypto::Ed25519PublicKey& admin_public_key() const { return admin_keys_.public_key; }
 
 private:
     prf::crypto::Ed25519PublicKey device_public_key_{};
