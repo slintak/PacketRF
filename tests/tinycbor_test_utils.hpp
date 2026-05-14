@@ -44,8 +44,12 @@ private:
 };
 
 using TestTextMap = std::vector<std::pair<std::string, TestCborValue>>;
+using TestUnsignedMap = std::vector<std::pair<uint64_t, TestCborValue>>;
 
 [[nodiscard]] bool decode_text_keyed_map(std::span<const uint8_t> bytes, TestTextMap* out);
+[[nodiscard]] bool decode_unsigned_keyed_map(std::span<const uint8_t> bytes, TestUnsignedMap* out);
+[[nodiscard]] bool decode_control_data_values_map(std::span<const uint8_t> bytes, TestTextMap* out);
 [[nodiscard]] const TestCborValue* find_text_key(const TestTextMap& map, const std::string& key);
+[[nodiscard]] const TestCborValue* find_unsigned_key(const TestUnsignedMap& map, uint64_t key);
 
 }  // namespace prf::test

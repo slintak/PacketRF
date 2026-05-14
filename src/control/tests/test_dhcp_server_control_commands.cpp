@@ -9,7 +9,6 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "cbor/cbor.hpp"
 #include "coap/coap.hpp"
 #include "coap/control_interface_service.hpp"
 #include "config/backend.hpp"
@@ -18,6 +17,7 @@
 #include "control/tests/control_test_support.hpp"
 #include "cose/cose.hpp"
 #include "net/dhcps/control_commands.hpp"
+#include "tinycbor_test_utils.hpp"
 
 namespace {
 
@@ -145,7 +145,7 @@ std::vector<uint8_t> encode_control_request(const std::string_view command_path)
     return out;
 }
 
-prf::cbor::StringKeyValueMap parse_response(const std::vector<uint8_t>& datagram) {
+prf::test::TestTextMap parse_response(const std::vector<uint8_t>& datagram) {
     std::vector<uint8_t> payload{};
     for (size_t i = 4u; i < datagram.size(); ++i) {
         if (datagram[i] == 0xFFu) {
@@ -153,18 +153,13 @@ prf::cbor::StringKeyValueMap parse_response(const std::vector<uint8_t>& datagram
             break;
         }
     }
-    prf::cbor::StringKeyValueMap map{};
-    REQUIRE(prf::control::test::decode_data_values_map_payload(payload, &map));
+    prf::test::TestTextMap map{};
+    REQUIRE(prf::test::decode_control_data_values_map(payload, &map));
     return map;
 }
 
-const prf::cbor::Value* find_key(const prf::cbor::StringKeyValueMap& map, const std::string_view key) {
-    for (const auto& [name, value] : map) {
-        if (name == key) {
-            return &value;
-        }
-    }
-    return nullptr;
+const prf::test::TestCborValue* find_key(const prf::test::TestTextMap& map, const std::string_view key) {
+    return prf::test::find_text_key(map, std::string(key));
 }
 
 }  // namespace

@@ -10,7 +10,6 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "cbor/cbor.hpp"
 #include "control/default_commands.hpp"
 #include "control/errors.hpp"
 #include "control/exchange_service.hpp"

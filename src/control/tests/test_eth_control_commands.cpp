@@ -8,7 +8,6 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "cbor/cbor.hpp"
 #include "config/backend.hpp"
 #include "config/config_store.hpp"
 #include "config/section_schema.hpp"
@@ -22,6 +21,7 @@
 #include "net/eth/interface_stats_provider.hpp"
 #include "net/interface_config.hpp"
 #include "net/parp/runtime.hpp"
+#include "tinycbor_test_utils.hpp"
 
 namespace {
 
@@ -80,32 +80,23 @@ public:
     prf::net::parp::ParpStatusSnapshot snapshot_{};
 };
 
-prf::cbor::StringKeyValueMap decode_payload_map(const prf::control::ResponseWriter& writer) {
+prf::test::TestTextMap decode_payload_map(const prf::control::ResponseWriter& writer) {
     const auto payload = writer.payload();
-    prf::cbor::StringKeyValueMap map{};
-    REQUIRE(prf::cbor::decode_string_map(std::vector<uint8_t>(payload.begin(), payload.end()), &map));
+    prf::test::TestTextMap map{};
+    REQUIRE(prf::test::decode_text_keyed_map(payload, &map));
     return map;
 }
 
-prf::cbor::StringKeyValueMap decode_payload_values_map(const prf::control::ResponseWriter& writer) {
+prf::test::TestTextMap decode_payload_values_map(const prf::control::ResponseWriter& writer) {
     const auto payload = writer.payload();
-    prf::cbor::StringKeyValueMap map{};
-    REQUIRE(prf::control::test::decode_data_values_map_payload(std::vector<uint8_t>(payload.begin(), payload.end()), &map));
+    prf::test::TestTextMap map{};
+    REQUIRE(prf::test::decode_control_data_values_map(payload, &map));
     return map;
 }
 
 std::vector<uint8_t> decode_payload_bytes(const prf::control::ResponseWriter& writer) {
     const auto payload = writer.payload();
     return std::vector<uint8_t>(payload.begin(), payload.end());
-}
-
-const prf::cbor::Value* find_key(const prf::cbor::StringKeyValueMap& map, const std::string_view key) {
-    for (const auto& [k, v] : map) {
-        if (k == key) {
-            return &v;
-        }
-    }
-    return nullptr;
 }
 
 prf::control::ResponseWriter invoke(
@@ -140,10 +131,10 @@ TEST_CASE("eth_interface_stats_provider_supports_usb_and_eth_snapshots") {
     REQUIRE(status_out.wire_start_map(usb_provider.target_field_count("status")));
     REQUIRE(usb_provider.append_target_wire_values("status", &status_out));
     auto status = decode_payload_map(status_out);
-    REQUIRE(find_key(status, "ready") != nullptr);
-    REQUIRE(find_key(status, "ip") != nullptr);
+    REQUIRE(prf::test::find_text_key(status, "ready") != nullptr);
+    REQUIRE(prf::test::find_text_key(status, "ip") != nullptr);
     uint64_t ip_raw = 0u;
-    REQUIRE(find_key(status, "ip")->as_uint64(&ip_raw));
+    REQUIRE(prf::test::find_text_key(status, "ip")->as_uint64(&ip_raw));
     CHECK(ip_raw == PRF_IPV4_U64(192u, 168u, 0u, 2u));
 
     std::array<uint8_t, prf::control::kControlMaxWireBytes> counters_buf{};
@@ -151,8 +142,8 @@ TEST_CASE("eth_interface_stats_provider_supports_usb_and_eth_snapshots") {
     REQUIRE(counters_out.wire_start_map(usb_provider.target_field_count("counters")));
     REQUIRE(usb_provider.append_target_wire_values("counters", &counters_out));
     auto counters = decode_payload_map(counters_out);
-    REQUIRE(find_key(counters, "rx_frames") != nullptr);
-    REQUIRE(find_key(counters, "tx_bytes") != nullptr);
+    REQUIRE(prf::test::find_text_key(counters, "rx_frames") != nullptr);
+    REQUIRE(prf::test::find_text_key(counters, "tx_bytes") != nullptr);
 
     prf::net::eth::EthInterfaceStatsProvider eth_provider(source, "et1", "eth");
     CHECK(eth_provider.iface_name() == "et1");
@@ -226,10 +217,10 @@ TEST_CASE("ethernet_control_commands_cover_schema_config_status_counters_and_set
         auto out = invoke(usb_desc[0], req);
         REQUIRE(out.ok());
         const auto map = decode_payload_values_map(out);
-        REQUIRE(find_key(map, "module") != nullptr);
-        REQUIRE(find_key(map, "iface") != nullptr);
-        REQUIRE(find_key(map, "connected") != nullptr);
-        REQUIRE(find_key(map, "ready") != nullptr);
+        REQUIRE(prf::test::find_text_key(map, "module") != nullptr);
+        REQUIRE(prf::test::find_text_key(map, "iface") != nullptr);
+        REQUIRE(prf::test::find_text_key(map, "connected") != nullptr);
+        REQUIRE(prf::test::find_text_key(map, "ready") != nullptr);
     }
 
     {
@@ -256,7 +247,7 @@ TEST_CASE("ethernet_control_commands_cover_schema_config_status_counters_and_set
         auto out = invoke(eth_desc[0], req);
         REQUIRE(out.ok());
         const auto map = decode_payload_values_map(out);
-        REQUIRE(find_key(map, "mode") != nullptr);
+        REQUIRE(prf::test::find_text_key(map, "mode") != nullptr);
     }
 
     {
@@ -265,8 +256,8 @@ TEST_CASE("ethernet_control_commands_cover_schema_config_status_counters_and_set
         auto out = invoke(eth_desc[0], req);
         REQUIRE(out.ok());
         const auto map = decode_payload_values_map(out);
-        REQUIRE(find_key(map, "rx_frames") != nullptr);
-        REQUIRE(find_key(map, "tx_bytes") != nullptr);
+        REQUIRE(prf::test::find_text_key(map, "rx_frames") != nullptr);
+        REQUIRE(prf::test::find_text_key(map, "tx_bytes") != nullptr);
     }
 
     {
@@ -275,14 +266,14 @@ TEST_CASE("ethernet_control_commands_cover_schema_config_status_counters_and_set
         auto out = invoke(eth_desc[0], req);
         REQUIRE(out.ok());
         const auto map = decode_payload_values_map(out);
-        REQUIRE(find_key(map, "enabled") != nullptr);
-        REQUIRE(find_key(map, "target_interface") != nullptr);
-        REQUIRE(find_key(map, "subnet_ip") != nullptr);
-        REQUIRE(find_key(map, "subnet_mask") != nullptr);
+        REQUIRE(prf::test::find_text_key(map, "enabled") != nullptr);
+        REQUIRE(prf::test::find_text_key(map, "target_interface") != nullptr);
+        REQUIRE(prf::test::find_text_key(map, "subnet_ip") != nullptr);
+        REQUIRE(prf::test::find_text_key(map, "subnet_mask") != nullptr);
         uint64_t subnet_ip = 0u;
         uint64_t subnet_mask = 0u;
-        REQUIRE(find_key(map, "subnet_ip")->as_uint64(&subnet_ip));
-        REQUIRE(find_key(map, "subnet_mask")->as_uint64(&subnet_mask));
+        REQUIRE(prf::test::find_text_key(map, "subnet_ip")->as_uint64(&subnet_ip));
+        REQUIRE(prf::test::find_text_key(map, "subnet_mask")->as_uint64(&subnet_mask));
         CHECK(subnet_ip == PRF_IPV4_U64(192u, 168u, 0u, 0u));
         CHECK(subnet_mask == PRF_IPV4_U64(255u, 255u, 255u, 0u));
     }
