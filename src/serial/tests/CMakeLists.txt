@@ -11,6 +11,8 @@ set(REPO_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../..")
 set(SRC_DIR "${REPO_ROOT}/src")
 
 enable_language(C)
+include("${REPO_ROOT}/cmake/tinycbor.cmake")
+prf_ensure_tinycbor_target()
 
 if (NOT TARGET Catch2::Catch2WithMain)
     add_subdirectory("${REPO_ROOT}/third_party/Catch2" "${CMAKE_CURRENT_BINARY_DIR}/third_party_catch2")
@@ -22,6 +24,7 @@ include(Catch)
 add_executable(prf_serial_unit_tests
     test_control_service.cpp
     test_stubs.cpp
+    "${REPO_ROOT}/tests/tinycbor_test_utils.cpp"
     "${SRC_DIR}/serial/control_protocol.cpp"
     "${SRC_DIR}/serial/control_service.cpp"
     "${SRC_DIR}/control/default_commands.cpp"
@@ -34,7 +37,6 @@ add_executable(prf_serial_unit_tests
     "${SRC_DIR}/control/protocol/message_decoder.cpp"
     "${SRC_DIR}/cose/cose.cpp"
     "${SRC_DIR}/crypto/ed25519.cpp"
-    "${SRC_DIR}/cbor/cbor.cpp"
     "${REPO_ROOT}/third_party/monocypher/src/monocypher.c"
     "${REPO_ROOT}/third_party/monocypher/src/optional/monocypher-ed25519.c"
 )
@@ -42,6 +44,7 @@ add_executable(prf_serial_unit_tests
 target_include_directories(prf_serial_unit_tests
     PRIVATE
         "${SRC_DIR}"
+        "${REPO_ROOT}/tests"
         "${REPO_ROOT}/third_party/monocypher/src"
         "${REPO_ROOT}/third_party/monocypher/src/optional"
 )
@@ -49,6 +52,7 @@ target_include_directories(prf_serial_unit_tests
 target_link_libraries(prf_serial_unit_tests
     PRIVATE
         Catch2::Catch2WithMain
+        prf::tinycbor
 )
 
 target_compile_options(prf_serial_unit_tests

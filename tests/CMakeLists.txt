@@ -53,3 +53,7 @@ foreach (_component IN LISTS _src_components)
         fw_add_component_tests("${_component}")
     endif()
 endforeach()
+
+if (EXISTS "${CMAKE_CURRENT_LIST_DIR}/cbor/CMakeLists.txt")
+    add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/cbor" "component_cbor_tests")
+endif()

@@ -5,7 +5,6 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "cbor/cbor.hpp"
 #include "control/default_commands.hpp"
 #include "control/exchange_guard.hpp"
 #include "control/exchange_service.hpp"
@@ -13,6 +12,7 @@
 #include "control/tests/control_test_support.hpp"
 #include "cose/cose.hpp"
 #include "crypto/control_commands.hpp"
+#include "tinycbor_test_utils.hpp"
 
 namespace {
 
@@ -66,34 +66,24 @@ private:
     uint8_t bootstrap_code_ = 0u;
 };
 
-std::vector<uint8_t> encode_control_request(const std::string_view command_path, const prf::cbor::StringKeyValueMap& args = {}) {
+std::vector<uint8_t> encode_control_request(const std::string_view command_path, const prf::test::TestTextMap& args = {}) {
     std::vector<uint8_t> payload{};
-    REQUIRE(prf::control::test::encode_control_request_payload(command_path, args, &payload));
+    REQUIRE(prf::test::encode_control_request_payload(command_path, args, &payload));
     return payload;
 }
 
-prf::cbor::StringKeyValueMap decode_response_map(const std::vector<uint8_t>& payload) {
-    prf::cbor::StringKeyValueMap fields{};
-    REQUIRE(prf::control::test::decode_data_values_map_payload(payload, &fields));
+prf::test::TestTextMap decode_response_map(const std::vector<uint8_t>& payload) {
+    prf::test::TestTextMap fields{};
+    REQUIRE(prf::test::decode_control_data_values_map(payload, &fields));
     return fields;
 }
 
-const prf::cbor::Value* find_key(const prf::cbor::UnsignedKeyValueMap& map, const uint64_t key) {
-    for (const auto& [name, value] : map) {
-        if (name == key) {
-            return &value;
-        }
-    }
-    return nullptr;
+const prf::test::TestCborValue* find_key(const prf::test::TestUnsignedMap& map, const uint64_t key) {
+    return prf::test::find_unsigned_key(map, key);
 }
 
-const prf::cbor::Value* find_key(const prf::cbor::StringKeyValueMap& map, const std::string_view key) {
-    for (const auto& [name, value] : map) {
-        if (name == key) {
-            return &value;
-        }
-    }
-    return nullptr;
+const prf::test::TestCborValue* find_key(const prf::test::TestTextMap& map, const std::string_view key) {
+    return prf::test::find_text_key(map, std::string(key));
 }
 
 }  // namespace
@@ -290,8 +280,8 @@ TEST_CASE("control.exchange_returns_busy_when_guard_is_held") {
     REQUIRE(response.error_code != nullptr);
     CHECK(std::string_view(response.error_code) == prf::control::to_string(prf::control::ErrorCode::Busy));
 
-    prf::cbor::UnsignedKeyValueMap fields{};
-    REQUIRE(prf::cbor::decode_unsigned_map(std::vector<uint8_t>(response.payload.begin(), response.payload.end()), &fields));
+    prf::test::TestUnsignedMap fields{};
+    REQUIRE(prf::test::decode_unsigned_keyed_map(response.payload, &fields));
     uint64_t status = 0u;
     uint64_t wire_error = 0u;
     REQUIRE(find_key(fields, 0u) != nullptr);

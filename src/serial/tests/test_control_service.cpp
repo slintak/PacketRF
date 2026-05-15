@@ -8,7 +8,6 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "cbor/cbor.hpp"
 #include "control/default_commands.hpp"
 #include "control/errors.hpp"
 #include "control/exchange_guard.hpp"
@@ -18,6 +17,7 @@
 #include "cose/cose.hpp"
 #include "serial/control_protocol.hpp"
 #include "serial/control_service.hpp"
+#include "tinycbor_test_utils.hpp"
 
 namespace {
 
@@ -97,32 +97,26 @@ struct OwnedControlFrame final {
 
 std::vector<uint8_t> encode_control_request(const std::string_view command_path) {
     std::vector<uint8_t> payload{};
-    REQUIRE(prf::control::test::encode_control_request_payload(command_path, {}, &payload));
+    REQUIRE(prf::test::encode_control_request_payload(command_path, {}, &payload));
     return payload;
 }
 
-prf::cbor::StringKeyValueMap decode_response_map(const std::vector<uint8_t>& payload) {
-    prf::cbor::StringKeyValueMap fields{};
-    if (prf::control::test::decode_data_values_map_payload(payload, &fields)) {
+prf::test::TestTextMap decode_response_map(const std::vector<uint8_t>& payload) {
+    prf::test::TestTextMap fields{};
+    if (prf::test::decode_control_data_values_map(payload, &fields)) {
         return fields;
     }
-    prf::cbor::UnsignedKeyValueMap error_map{};
-    REQUIRE(prf::cbor::decode_unsigned_map(payload, &error_map));
-    for (const auto& [key, value] : error_map) {
-        if (key == 3u) {
-            fields.emplace_back("error_code", value);
-        }
+    prf::test::TestUnsignedMap error_map{};
+    REQUIRE(prf::test::decode_unsigned_keyed_map(payload, &error_map));
+    const auto* error_code = prf::test::find_unsigned_key(error_map, 3u);
+    if (error_code != nullptr) {
+        fields.emplace_back("error_code", *error_code);
     }
     return fields;
 }
 
-const prf::cbor::Value* find_key(const prf::cbor::StringKeyValueMap& map, const std::string_view key) {
-    for (const auto& [name, value] : map) {
-        if (name == key) {
-            return &value;
-        }
-    }
-    return nullptr;
+const prf::test::TestCborValue* find_key(const prf::test::TestTextMap& map, const std::string_view key) {
+    return prf::test::find_text_key(map, std::string(key));
 }
 
 bool encode_control_frame(const OwnedControlFrame& frame, std::vector<uint8_t>* const out_encoded) {

@@ -10,7 +10,6 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "cbor/cbor.hpp"
 #include "coap/coap.hpp"
 #include "coap/control_interface_service.hpp"
 #include "config/backend.hpp"
@@ -19,6 +18,7 @@
 #include "control/tests/control_test_support.hpp"
 #include "cose/cose.hpp"
 #include "net/pool/control_commands.hpp"
+#include "tinycbor_test_utils.hpp"
 
 namespace {
 
@@ -135,13 +135,13 @@ std::vector<uint8_t> make_signed_post_request(
     return make_request(2u, path, key_service.sign_admin_cose(payload, 60u, nonce_source.nonce()), message_id, true, prf::cose::kCoseSign1ContentFormat);
 }
 
-std::vector<uint8_t> encode_control_request(const std::string_view command_path, const prf::cbor::StringKeyValueMap& args = {}) {
+std::vector<uint8_t> encode_control_request(const std::string_view command_path, const prf::test::TestTextMap& args = {}) {
     std::vector<uint8_t> out{};
-    REQUIRE(prf::control::test::encode_control_request_payload(command_path, args, &out));
+    REQUIRE(prf::test::encode_control_request_payload(command_path, args, &out));
     return out;
 }
 
-prf::cbor::StringKeyValueMap parse_response(const std::vector<uint8_t>& datagram, uint8_t* const out_code = nullptr) {
+prf::test::TestTextMap parse_response(const std::vector<uint8_t>& datagram, uint8_t* const out_code = nullptr) {
     REQUIRE(datagram.size() >= 4u);
     if (out_code != nullptr) {
         *out_code = datagram[1];
@@ -153,18 +153,13 @@ prf::cbor::StringKeyValueMap parse_response(const std::vector<uint8_t>& datagram
             break;
         }
     }
-    prf::cbor::StringKeyValueMap map{};
-    REQUIRE(prf::control::test::decode_data_values_map_payload(payload, &map));
+    prf::test::TestTextMap map{};
+    REQUIRE(prf::test::decode_control_data_values_map(payload, &map));
     return map;
 }
 
-const prf::cbor::Value* find_key(const prf::cbor::StringKeyValueMap& map, const std::string_view key) {
-    for (const auto& [name, value] : map) {
-        if (name == key) {
-            return &value;
-        }
-    }
-    return nullptr;
+const prf::test::TestCborValue* find_key(const prf::test::TestTextMap& map, const std::string_view key) {
+    return prf::test::find_text_key(map, std::string(key));
 }
 
 prf::net::pool::cfg::PoolConfigSection make_static_pool(prf::config::ConfigStore& store, const std::string& name) {
@@ -366,8 +361,8 @@ TEST_CASE("pool_control_commands.expose_pool_list_info_leases_and_set") {
                 encode_control_request(
                     "/ip/pool/pool2/set",
                     {
-                        {"max_allocations", prf::cbor::Value(static_cast<uint64_t>(6u))},
-                        {"gateway", prf::cbor::Value(static_cast<uint64_t>(0x0A0A0001u))},
+                        {"max_allocations", prf::test::TestCborValue(static_cast<uint64_t>(6u))},
+                        {"gateway", prf::test::TestCborValue(static_cast<uint64_t>(0x0A0A0001u))},
                     }
                 ),
                 0x6406u

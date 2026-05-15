@@ -9,7 +9,6 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "cbor/cbor.hpp"
 #include "coap/coap.hpp"
 #include "coap/control_interface_service.hpp"
 #include "config/backend.hpp"
@@ -23,6 +22,7 @@
 #include "cose/cose.hpp"
 #include "crypto/control_commands.hpp"
 #include "crypto/key_service.hpp"
+#include "tinycbor_test_utils.hpp"
 
 namespace {
 
@@ -144,19 +144,19 @@ std::vector<uint8_t> make_signed_post_request(
     return make_request(2u, path, key_service.sign_admin_cose(payload, 60u, nonce_source.nonce()), message_id, true, prf::cose::kCoseSign1ContentFormat);
 }
 
-std::vector<uint8_t> encode_control_request(const std::string_view command_path, const prf::cbor::StringKeyValueMap& args = {}) {
+std::vector<uint8_t> encode_control_request(const std::string_view command_path, const prf::test::TestTextMap& args = {}) {
     std::vector<uint8_t> out{};
-    REQUIRE(prf::control::test::encode_control_request_payload(command_path, args, &out));
+    REQUIRE(prf::test::encode_control_request_payload(command_path, args, &out));
     return out;
 }
 
-std::vector<uint8_t> encode_control_request_entries(const prf::cbor::StringKeyValueMap& entries) {
+std::vector<uint8_t> encode_control_request_entries(const prf::test::TestTextMap& entries) {
     std::vector<uint8_t> out{};
-    REQUIRE(prf::cbor::encode_string_map(entries, &out));
+    REQUIRE(prf::test::encode_text_keyed_map(entries, &out));
     return out;
 }
 
-prf::cbor::StringKeyValueMap parse_response_map(const std::vector<uint8_t>& datagram, uint8_t* const out_code = nullptr) {
+prf::test::TestTextMap parse_response_map(const std::vector<uint8_t>& datagram, uint8_t* const out_code = nullptr) {
     REQUIRE(datagram.size() >= 4u);
     if (out_code != nullptr) {
         *out_code = datagram[1];
@@ -168,27 +168,21 @@ prf::cbor::StringKeyValueMap parse_response_map(const std::vector<uint8_t>& data
             break;
         }
     }
-    prf::cbor::StringKeyValueMap map{};
-    if (prf::control::test::decode_data_values_map_payload(payload, &map)) {
+    prf::test::TestTextMap map{};
+    if (prf::test::decode_control_data_values_map(payload, &map)) {
         return map;
     }
-    prf::cbor::UnsignedKeyValueMap error_map{};
-    REQUIRE(prf::cbor::decode_unsigned_map(payload, &error_map));
-    for (const auto& [key, value] : error_map) {
-        if (key == 3u) {
-            map.emplace_back("error_code", value);
-        }
+    prf::test::TestUnsignedMap error_map{};
+    REQUIRE(prf::test::decode_unsigned_keyed_map(payload, &error_map));
+    const auto* value = prf::test::find_unsigned_key(error_map, 3u);
+    if (value != nullptr) {
+        map.emplace_back("error_code", *value);
     }
     return map;
 }
 
-const prf::cbor::Value* find_key(const prf::cbor::StringKeyValueMap& map, const std::string_view key) {
-    for (const auto& [name, value] : map) {
-        if (name == key) {
-            return &value;
-        }
-    }
-    return nullptr;
+const prf::test::TestCborValue* find_key(const prf::test::TestTextMap& map, const std::string_view key) {
+    return prf::test::find_text_key(map, std::string(key));
 }
 
 }  // namespace
@@ -255,9 +249,9 @@ TEST_CASE("control_interface.crypto_paths_manage_keys") {
         }
         REQUIRE(prf::crypto::Ed25519::key_pair_from_seed(seed, &device_keys));
 
-        prf::cbor::StringKeyValueMap add_args{
-            {"public_key", prf::cbor::Value(std::vector<uint8_t>(device_keys.public_key.begin(), device_keys.public_key.end()))},
-            {"trusted", prf::cbor::Value(true)},
+        prf::test::TestTextMap add_args{
+            {"public_key", prf::test::TestCborValue(std::vector<uint8_t>(device_keys.public_key.begin(), device_keys.public_key.end()))},
+            {"trusted", prf::test::TestCborValue(true)},
         };
         std::vector<uint8_t> add_response{};
         REQUIRE(handle_datagram(server, 
@@ -286,9 +280,9 @@ TEST_CASE("control_interface.crypto_paths_manage_keys") {
         CHECK(prf::control::test::payload_contains_text(list_payload, "key_id"));
         CHECK(prf::control::test::payload_contains_text(list_payload, "public_key"));
 
-        prf::cbor::StringKeyValueMap flag_args{
-            {"key_id", prf::cbor::Value(key_id)},
-            {"admin", prf::cbor::Value(true)},
+        prf::test::TestTextMap flag_args{
+            {"key_id", prf::test::TestCborValue(key_id)},
+            {"admin", prf::test::TestCborValue(true)},
         };
         std::vector<uint8_t> flag_response{};
         REQUIRE(handle_datagram(server, 
@@ -297,7 +291,7 @@ TEST_CASE("control_interface.crypto_paths_manage_keys") {
         ));
         CHECK(parse_response_map(flag_response, &code).size() >= 1u);
 
-        prf::cbor::StringKeyValueMap remove_args{{"key_id", prf::cbor::Value(key_id)}};
+        prf::test::TestTextMap remove_args{{"key_id", prf::test::TestCborValue(key_id)}};
         std::vector<uint8_t> remove_response{};
         REQUIRE(handle_datagram(server, 
             make_signed_post_request(key_service, nonce_source, "/mgmt", encode_control_request("/crypto/keys/remove", remove_args), 0x6204u),
@@ -319,9 +313,9 @@ TEST_CASE("control_interface.crypto_paths_manage_keys") {
         }
         REQUIRE(prf::crypto::Ed25519::key_pair_from_seed(seed, &device_keys));
 
-        prf::cbor::StringKeyValueMap add_args{
-            {"public_key", prf::cbor::Value(std::vector<uint8_t>(device_keys.public_key.begin(), device_keys.public_key.end()))},
-            {"trusted", prf::cbor::Value(true)},
+        prf::test::TestTextMap add_args{
+            {"public_key", prf::test::TestCborValue(std::vector<uint8_t>(device_keys.public_key.begin(), device_keys.public_key.end()))},
+            {"trusted", prf::test::TestCborValue(true)},
         };
         std::vector<uint8_t> add_response{};
         REQUIRE(handle_datagram(server, 
@@ -335,8 +329,8 @@ TEST_CASE("control_interface.crypto_paths_manage_keys") {
         REQUIRE(find_key(add_map, "key_id") != nullptr);
         REQUIRE(find_key(add_map, "key_id")->as_bytes(&key_id));
 
-        prf::cbor::StringKeyValueMap flag_args{
-            {"key_id", prf::cbor::Value(key_id)},
+        prf::test::TestTextMap flag_args{
+            {"key_id", prf::test::TestCborValue(key_id)},
         };
         std::vector<uint8_t> response{};
         REQUIRE(handle_datagram(server, 
@@ -369,10 +363,10 @@ TEST_CASE("control_interface.crypto_paths_manage_keys") {
     }
 
     SECTION("duplicate non-config argument key is rejected by request parser") {
-        const prf::cbor::StringKeyValueMap duplicate_request{
-            {"path", prf::cbor::Value(std::string("/crypto/keys/remove"))},
-            {"key_id", prf::cbor::Value(std::vector<uint8_t>{0x01u, 0x02u})},
-            {"key_id", prf::cbor::Value(std::vector<uint8_t>{0x03u, 0x04u})},
+        const prf::test::TestTextMap duplicate_request{
+            {"path", prf::test::TestCborValue(std::string("/crypto/keys/remove"))},
+            {"key_id", prf::test::TestCborValue(std::vector<uint8_t>{0x01u, 0x02u})},
+            {"key_id", prf::test::TestCborValue(std::vector<uint8_t>{0x03u, 0x04u})},
         };
 
         std::vector<uint8_t> response{};

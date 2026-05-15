@@ -233,7 +233,7 @@ in later phases.
 
 ## Test strategy
 
-CBOR canonical encoding vectors live with `src/cbor` tests, not
+CBOR canonical encoding vectors live with `tests/cbor` tests, not
 here. The crypto tests focus on signature, key management, and
 authorization behavior. Planned groups:
 

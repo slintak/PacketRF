@@ -8,7 +8,6 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "cbor/cbor.hpp"
 #include "coap/coap.hpp"
 #include "coap/control_interface_service.hpp"
 #include "control/default_commands.hpp"
@@ -19,6 +18,7 @@
 #include "control/errors.hpp"
 #include "control/tests/control_test_support.hpp"
 #include "cose/cose.hpp"
+#include "tinycbor_test_utils.hpp"
 
 namespace {
 
@@ -151,15 +151,15 @@ std::vector<uint8_t> make_signed_post_request(
     return make_request(2u, path, signed_payload, message_id, true, prf::cose::kCoseSign1ContentFormat);
 }
 
-std::vector<uint8_t> encode_control_request(const std::string_view command_path, const prf::cbor::StringKeyValueMap& args = {}) {
+std::vector<uint8_t> encode_control_request(const std::string_view command_path, const prf::test::TestTextMap& args = {}) {
     std::vector<uint8_t> payload{};
-    REQUIRE(prf::control::test::encode_control_request_payload(command_path, args, &payload));
+    REQUIRE(prf::test::encode_control_request_payload(command_path, args, &payload));
     return payload;
 }
 
-std::vector<uint8_t> encode_control_request_entries(const prf::cbor::StringKeyValueMap& entries) {
+std::vector<uint8_t> encode_control_request_entries(const prf::test::TestTextMap& entries) {
     std::vector<uint8_t> payload{};
-    REQUIRE(prf::cbor::encode_string_map(entries, &payload));
+    REQUIRE(prf::test::encode_text_keyed_map(entries, &payload));
     return payload;
 }
 
@@ -167,7 +167,7 @@ struct ParsedResponse final {
     uint8_t code = 0u;
     bool has_content_format = false;
     uint16_t content_format = 0u;
-    prf::cbor::StringKeyValueMap payload{};
+    prf::test::TestTextMap payload{};
 };
 
 ParsedResponse parse_response(const std::vector<uint8_t>& datagram) {
@@ -208,26 +208,20 @@ ParsedResponse parse_response(const std::vector<uint8_t>& datagram) {
     }
 
     if (!payload.empty() && (!response.has_content_format || response.content_format == 60u)) {
-        if (!prf::control::test::decode_data_values_map_payload(payload, &response.payload)) {
-            prf::cbor::UnsignedKeyValueMap error_map{};
-            REQUIRE(prf::cbor::decode_unsigned_map(payload, &error_map));
-            for (const auto& [key, value] : error_map) {
-                if (key == 3u) {
-                    response.payload.emplace_back("error_code", value);
-                }
+        if (!prf::test::decode_control_data_values_map(payload, &response.payload)) {
+            prf::test::TestUnsignedMap error_map{};
+            REQUIRE(prf::test::decode_unsigned_keyed_map(payload, &error_map));
+            const auto* value = prf::test::find_unsigned_key(error_map, 3u);
+            if (value != nullptr) {
+                response.payload.emplace_back("error_code", *value);
             }
         }
     }
     return response;
 }
 
-const prf::cbor::Value* find_key(const prf::cbor::StringKeyValueMap& map, const std::string_view key) {
-    for (const auto& [name, value] : map) {
-        if (name == key) {
-            return &value;
-        }
-    }
-    return nullptr;
+const prf::test::TestCborValue* find_key(const prf::test::TestTextMap& map, const std::string_view key) {
+    return prf::test::find_text_key(map, std::string(key));
 }
 
 }  // namespace
@@ -287,9 +281,9 @@ TEST_CASE("control_interface.rejects_duplicate_path_field") {
     exchange.set_commands(std::span<const prf::control::CommandDescriptor>(commands.data(), commands.size()));
     prf::coap::Server server(service.endpoints());
 
-    const prf::cbor::StringKeyValueMap request_fields{
-        {"path", prf::cbor::Value(std::string("/system/healthcheck"))},
-        {"path", prf::cbor::Value(std::string("/system/status"))},
+    const prf::test::TestTextMap request_fields{
+        {"path", prf::test::TestCborValue(std::string("/system/healthcheck"))},
+        {"path", prf::test::TestCborValue(std::string("/system/status"))},
     };
     const auto request = make_post_request("/mgmt", encode_control_request_entries(request_fields), 0x5105u);
     std::vector<uint8_t> response_datagram{};
@@ -448,11 +442,8 @@ TEST_CASE("control_interface.can_return_signed_response_through_coap_datagram") 
     CHECK(signed_view.has_content_format);
     CHECK(signed_view.content_format == 60u);
 
-    prf::cbor::StringKeyValueMap map{};
-    REQUIRE(prf::control::test::decode_data_values_map_payload(
-        std::vector<uint8_t>(signed_view.payload.begin(), signed_view.payload.end()),
-        &map
-    ));
+    prf::test::TestTextMap map{};
+    REQUIRE(prf::test::decode_control_data_values_map(signed_view.payload, &map));
     uint64_t timestamp = 0u;
     REQUIRE(find_key(map, "timestamp") != nullptr);
     REQUIRE(find_key(map, "timestamp")->as_uint64(&timestamp));

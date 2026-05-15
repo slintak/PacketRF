@@ -2,15 +2,48 @@
 
 #include <algorithm>
 #include <mutex>
+#include <string_view>
 #include <vector>
 
-#include "cbor/cbor.hpp"
+#include "tinycbor/tinycbor_helpers.hpp"
 
 namespace prf::config {
 
 namespace {
 
-bool to_cbor_value(const ConfigValue& in, prf::cbor::Value* const out) {
+bool scalar_to_config_value(const prf::tinycbor_helpers::ScalarValue& in, ConfigValue* const out) {
+    if (out == nullptr) {
+        return false;
+    }
+    if (const auto* b = std::get_if<bool>(&in)) {
+        *out = ConfigValue(*b);
+        return true;
+    }
+    if (const auto* u = std::get_if<uint64_t>(&in)) {
+        *out = ConfigValue(*u);
+        return true;
+    }
+    if (const auto* i = std::get_if<int64_t>(&in)) {
+        *out = ConfigValue(*i);
+        return true;
+    }
+    if (const auto* d = std::get_if<double>(&in)) {
+        *out = ConfigValue(*d);
+        return true;
+    }
+    if (const auto* s = std::get_if<std::string>(&in)) {
+        *out = ConfigValue(*s);
+        return true;
+    }
+    const auto* bytes = std::get_if<std::vector<uint8_t>>(&in);
+    if (bytes == nullptr) {
+        return false;
+    }
+    *out = ConfigValue(*bytes);
+    return true;
+}
+
+bool config_value_to_scalar(const ConfigValue& in, prf::tinycbor_helpers::ScalarValue* const out) {
     if (out == nullptr) {
         return false;
     }
@@ -22,92 +55,17 @@ bool to_cbor_value(const ConfigValue& in, prf::cbor::Value* const out) {
     std::vector<uint8_t> bytes{};
     switch (in.type()) {
         case ConfigValueType::Bool:
-            if (!in.as_bool(&b)) {
-                return false;
-            }
-            *out = prf::cbor::Value(b);
-            return true;
+            return in.as_bool(&b) ? ((*out = b), true) : false;
         case ConfigValueType::Int64:
-            if (!in.as_int64(&i)) {
-                return false;
-            }
-            *out = prf::cbor::Value(i);
-            return true;
+            return in.as_int64(&i) ? ((*out = i), true) : false;
         case ConfigValueType::UInt64:
-            if (!in.as_uint64(&u)) {
-                return false;
-            }
-            *out = prf::cbor::Value(u);
-            return true;
+            return in.as_uint64(&u) ? ((*out = u), true) : false;
         case ConfigValueType::Double:
-            if (!in.as_double(&d)) {
-                return false;
-            }
-            *out = prf::cbor::Value(d);
-            return true;
+            return in.as_double(&d) ? ((*out = d), true) : false;
         case ConfigValueType::String:
-            if (!in.as_string(&s)) {
-                return false;
-            }
-            *out = prf::cbor::Value(std::move(s));
-            return true;
+            return in.as_string(&s) ? ((*out = std::move(s)), true) : false;
         case ConfigValueType::Bytes:
-            if (!in.as_bytes(&bytes)) {
-                return false;
-            }
-            *out = prf::cbor::Value(std::move(bytes));
-            return true;
-    }
-    return false;
-}
-
-bool from_cbor_value(const prf::cbor::Value& in, ConfigValue* const out) {
-    if (out == nullptr) {
-        return false;
-    }
-    bool b = false;
-    int64_t i = 0;
-    uint64_t u = 0;
-    double d = 0.0;
-    std::string s{};
-    std::vector<uint8_t> bytes{};
-    switch (in.type()) {
-        case prf::cbor::ValueType::Bool:
-            if (!in.as_bool(&b)) {
-                return false;
-            }
-            *out = ConfigValue(b);
-            return true;
-        case prf::cbor::ValueType::Int64:
-            if (!in.as_int64(&i)) {
-                return false;
-            }
-            *out = ConfigValue(i);
-            return true;
-        case prf::cbor::ValueType::UInt64:
-            if (!in.as_uint64(&u)) {
-                return false;
-            }
-            *out = ConfigValue(u);
-            return true;
-        case prf::cbor::ValueType::Double:
-            if (!in.as_double(&d)) {
-                return false;
-            }
-            *out = ConfigValue(d);
-            return true;
-        case prf::cbor::ValueType::String:
-            if (!in.as_string(&s)) {
-                return false;
-            }
-            *out = ConfigValue(std::move(s));
-            return true;
-        case prf::cbor::ValueType::Bytes:
-            if (!in.as_bytes(&bytes)) {
-                return false;
-            }
-            *out = ConfigValue(std::move(bytes));
-            return true;
+            return in.as_bytes(&bytes) ? ((*out = std::move(bytes)), true) : false;
     }
     return false;
 }
@@ -251,8 +209,8 @@ bool ConfigStore::ensure_loaded_locked(ConfigSectionState* const section) {
         return true;
     }
 
-    prf::cbor::StringKeyValueMap parsed{};
-    if (!prf::cbor::decode_string_map(bytes, &parsed)) {
+    prf::tinycbor_helpers::TextKeyedEntries parsed{};
+    if (!prf::tinycbor_helpers::decode_text_keyed_map(bytes, &parsed, true)) {
         section->loaded_values.clear();
         section->dirty = true;
         section->loaded = true;
@@ -260,14 +218,14 @@ bool ConfigStore::ensure_loaded_locked(ConfigSectionState* const section) {
     }
 
     section->loaded_values.clear();
-    for (const auto& [key, value] : parsed) {
+    for (const auto& [key, scalar_value] : parsed) {
         const SectionKeySpec* spec = section->schema.find_key(key);
         if (spec == nullptr) {
             section->dirty = true;
             continue;
         }
         ConfigValue decoded_value{};
-        if (!from_cbor_value(value, &decoded_value)) {
+        if (!scalar_to_config_value(scalar_value, &decoded_value)) {
             section->dirty = true;
             continue;
         }
@@ -336,7 +294,7 @@ bool write_section_snapshot_locked(
         return false;
     }
 
-    prf::cbor::StringKeyValueMap entries{};
+    prf::tinycbor_helpers::TextKeyedEntries entries{};
     entries.reserve(values.size());
     for (const auto& key_spec : section->schema.key_specs()) {
         const auto it = values.find(key_spec.key);
@@ -348,11 +306,11 @@ bool write_section_snapshot_locked(
             // robust if one slips in from future schema/code changes.
             continue;
         }
-        prf::cbor::Value encoded_value{};
-        if (!to_cbor_value(it->second, &encoded_value)) {
+        prf::tinycbor_helpers::ScalarValue scalar{};
+        if (!config_value_to_scalar(it->second, &scalar)) {
             return false;
         }
-        entries.emplace_back(key_spec.key, std::move(encoded_value));
+        entries.emplace_back(key_spec.key, std::move(scalar));
     }
 
     bool wrote = false;
@@ -363,7 +321,7 @@ bool write_section_snapshot_locked(
         } else {
             std::sort(entries.begin(), entries.end(), [](const auto& lhs, const auto& rhs) { return lhs.first < rhs.first; });
             std::vector<uint8_t> bytes{};
-            if (!prf::cbor::encode_string_map(entries, &bytes)) {
+            if (!prf::tinycbor_helpers::encode_text_keyed_map(entries, &bytes)) {
                 return false;
             }
             wrote = backend->write_file_atomic(make_section_file_name(section->schema.section_name()), bytes);

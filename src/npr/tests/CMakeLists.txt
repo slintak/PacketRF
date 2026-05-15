@@ -10,6 +10,10 @@ endif()
 set(REPO_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../..")
 set(SRC_DIR "${REPO_ROOT}/src")
 
+enable_language(C)
+include("${REPO_ROOT}/cmake/tinycbor.cmake")
+prf_ensure_tinycbor_target()
+
 if (NOT TARGET Catch2::Catch2WithMain)
     add_subdirectory("${REPO_ROOT}/third_party/Catch2" "${CMAKE_CURRENT_BINARY_DIR}/third_party_catch2")
 endif()
@@ -18,7 +22,6 @@ list(APPEND CMAKE_MODULE_PATH "${REPO_ROOT}/third_party/Catch2/extras")
 include(Catch)
 
 add_library(npr_npr_unit_core STATIC
-    "${SRC_DIR}/cbor/cbor.cpp"
     "${SRC_DIR}/coap/coap.cpp"
     "${SRC_DIR}/control/errors.cpp"
     "${SRC_DIR}/control/response_writer.cpp"
@@ -59,6 +62,7 @@ add_library(npr_npr_unit_core STATIC
 target_include_directories(npr_npr_unit_core
     PUBLIC
         "${SRC_DIR}"
+        "${REPO_ROOT}/tests"
 )
 
 target_compile_definitions(npr_npr_unit_core
@@ -71,6 +75,11 @@ target_compile_options(npr_npr_unit_core
         -Wall
         -Wextra
         -Wpedantic
+)
+
+target_link_libraries(npr_npr_unit_core
+    PUBLIC
+        prf::tinycbor
 )
 
 add_executable(npr_npr_unit_tests
@@ -101,12 +110,14 @@ add_executable(npr_npr_unit_tests
     test_frame_builders.cpp
     test_interface_stats_provider.cpp
     test_support_logger_stub.cpp
+    "${REPO_ROOT}/tests/tinycbor_test_utils.cpp"
 )
 
 target_link_libraries(npr_npr_unit_tests
     PRIVATE
         npr_npr_unit_core
         Catch2::Catch2WithMain
+        prf::tinycbor
 )
 
 target_compile_options(npr_npr_unit_tests

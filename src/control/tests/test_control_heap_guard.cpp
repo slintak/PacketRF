@@ -10,12 +10,12 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "cbor/cbor.hpp"
 #include "control/default_commands.hpp"
 #include "control/errors.hpp"
 #include "control/exchange_service.hpp"
 #include "control/limits.hpp"
 #include "control/tests/control_test_support.hpp"
+#include "tinycbor_test_utils.hpp"
 
 namespace {
 
@@ -67,7 +67,7 @@ public:
 
 std::vector<uint8_t> encode_control_request(const std::string_view command_path) {
     std::vector<uint8_t> payload{};
-    REQUIRE(prf::control::test::encode_control_request_payload(command_path, {}, &payload));
+    REQUIRE(prf::test::encode_control_request_payload(command_path, {}, &payload));
     return payload;
 }
 

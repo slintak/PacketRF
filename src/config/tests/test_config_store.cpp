@@ -12,10 +12,10 @@
 #include "config/config_store.hpp"
 #include "config/unix_file_backend.hpp"
 #include "test_support.hpp"
+#include "tinycbor_test_utils.hpp"
 
 namespace {
 
-using prf::cbor::StringKeyValueMap;
 using prf::config::ConfigStore;
 using prf::config::ConfigValue;
 using prf::config::IConfigBackend;
@@ -119,11 +119,11 @@ TEST_CASE("config_store.unknown_keys_are_pruned_on_commit") {
     const std::filesystem::path root = make_temp_dir();
     auto backend = std::make_shared<UnixFileConfigBackend>(root);
 
-    StringKeyValueMap seeded{};
-    seeded.emplace_back("enabled", prf::cbor::Value(true));
-    seeded.emplace_back("unknown_future_key", prf::cbor::Value(static_cast<uint64_t>(999u)));
+    prf::test::TestTextMap seeded{};
+    seeded.emplace_back("enabled", prf::test::TestCborValue(true));
+    seeded.emplace_back("unknown_future_key", prf::test::TestCborValue(static_cast<uint64_t>(999u)));
     std::vector<uint8_t> seeded_bytes{};
-    REQUIRE(prf::cbor::encode_string_map(seeded, &seeded_bytes));
+    REQUIRE(prf::test::encode_text_keyed_map(seeded, &seeded_bytes));
     REQUIRE(backend->write_file_atomic("npr1.cbor", seeded_bytes));
 
     ConfigStore store(backend);
@@ -164,12 +164,12 @@ TEST_CASE("config_store_wrong_type_uses_default_and_rewrites_on_commit") {
     const std::filesystem::path root = make_temp_dir();
     auto backend = std::make_shared<UnixFileConfigBackend>(root);
 
-    StringKeyValueMap seeded{};
-    seeded.emplace_back("enabled", prf::cbor::Value(static_cast<uint64_t>(1u)));
-    seeded.emplace_back("count", prf::cbor::Value(static_cast<uint64_t>(88u)));
-    seeded.emplace_back("name", prf::cbor::Value(std::string("name-x")));
+    prf::test::TestTextMap seeded{};
+    seeded.emplace_back("enabled", prf::test::TestCborValue(static_cast<uint64_t>(1u)));
+    seeded.emplace_back("count", prf::test::TestCborValue(static_cast<uint64_t>(88u)));
+    seeded.emplace_back("name", prf::test::TestCborValue(std::string("name-x")));
     std::vector<uint8_t> seeded_bytes{};
-    REQUIRE(prf::cbor::encode_string_map(seeded, &seeded_bytes));
+    REQUIRE(prf::test::encode_text_keyed_map(seeded, &seeded_bytes));
     REQUIRE(backend->write_file_atomic("npr1.cbor", seeded_bytes));
 
     ConfigStore store(backend);
@@ -182,11 +182,11 @@ TEST_CASE("config_store_wrong_type_uses_default_and_rewrites_on_commit") {
 
     std::vector<uint8_t> committed{};
     REQUIRE(backend->read_file("npr1.cbor", &committed) == prf::config::ConfigReadStatus::Ok);
-    StringKeyValueMap decoded{};
-    REQUIRE(prf::cbor::decode_string_map(committed, &decoded));
+    prf::test::TestTextMap decoded{};
+    REQUIRE(prf::test::decode_text_keyed_map(committed, &decoded));
     for (const auto& [key, value] : decoded) {
         if (key == "enabled") {
-            CHECK(value.type() == prf::cbor::ValueType::Bool);
+            CHECK(value.type() == prf::test::TestCborValueType::Bool);
         }
     }
 
@@ -215,12 +215,12 @@ TEST_CASE("config_store.load_prunes_default_equivalent_values_from_existing_payl
     const std::filesystem::path root = make_temp_dir();
     auto backend = std::make_shared<UnixFileConfigBackend>(root);
 
-    StringKeyValueMap seeded{};
-    seeded.emplace_back("enabled", prf::cbor::Value(true));
-    seeded.emplace_back("count", prf::cbor::Value(static_cast<uint64_t>(7u)));
-    seeded.emplace_back("name", prf::cbor::Value(std::string("default-name")));
+    prf::test::TestTextMap seeded{};
+    seeded.emplace_back("enabled", prf::test::TestCborValue(true));
+    seeded.emplace_back("count", prf::test::TestCborValue(static_cast<uint64_t>(7u)));
+    seeded.emplace_back("name", prf::test::TestCborValue(std::string("default-name")));
     std::vector<uint8_t> seeded_bytes{};
-    REQUIRE(prf::cbor::encode_string_map(seeded, &seeded_bytes));
+    REQUIRE(prf::test::encode_text_keyed_map(seeded, &seeded_bytes));
     REQUIRE(backend->write_file_atomic("npr1.cbor", seeded_bytes));
 
     ConfigStore store(backend);

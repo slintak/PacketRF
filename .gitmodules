@@ -16,3 +16,6 @@
 [submodule "third_party/monocypher"]
 	path = third_party/monocypher
 	url = https://github.com/LoupVaillant/Monocypher.git
+[submodule "third_party/tinycbor"]
+	path = third_party/tinycbor
+	url = https://github.com/intel/tinycbor.git

@@ -11,6 +11,8 @@ set(REPO_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../..")
 set(SRC_DIR "${REPO_ROOT}/src")
 
 enable_language(C)
+include("${REPO_ROOT}/cmake/tinycbor.cmake")
+prf_ensure_tinycbor_target()
 
 if (NOT TARGET Catch2::Catch2WithMain)
     add_subdirectory("${REPO_ROOT}/third_party/Catch2" "${CMAKE_CURRENT_BINARY_DIR}/third_party_catch2")
@@ -29,6 +31,7 @@ add_executable(npr_control_unit_tests
     test_pool_control_commands.cpp
     test_control_helpers.cpp
     test_control_fuzz_like.cpp
+    test_cose_decode_contract.cpp
     test_response_writer_wire.cpp
     test_control_schema.cpp
     test_message_decoder.cpp
@@ -36,6 +39,7 @@ add_executable(npr_control_unit_tests
     test_pppos_interface_stats_provider.cpp
     test_usb_interface_stats_provider.cpp
     test_platform_stubs.cpp
+    "${REPO_ROOT}/tests/tinycbor_test_utils.cpp"
     "${REPO_ROOT}/tests/test_support_logger_stub.cpp"
     "${SRC_DIR}/control/default_commands.cpp"
     "${SRC_DIR}/control/dispatcher.cpp"
@@ -67,7 +71,6 @@ add_executable(npr_control_unit_tests
     "${SRC_DIR}/net/usb/interface_stats_provider.cpp"
     "${SRC_DIR}/coap/coap.cpp"
     "${SRC_DIR}/coap/control_interface_service.cpp"
-    "${SRC_DIR}/cbor/cbor.cpp"
     "${SRC_DIR}/config/config_store.cpp"
     "${REPO_ROOT}/third_party/monocypher/src/monocypher.c"
     "${REPO_ROOT}/third_party/monocypher/src/optional/monocypher-ed25519.c"
@@ -76,6 +79,7 @@ add_executable(npr_control_unit_tests
 target_include_directories(npr_control_unit_tests
     PRIVATE
         "${SRC_DIR}"
+        "${REPO_ROOT}/tests"
         "${REPO_ROOT}/third_party/monocypher/src"
         "${REPO_ROOT}/third_party/monocypher/src/optional"
 )
@@ -83,6 +87,7 @@ target_include_directories(npr_control_unit_tests
 target_link_libraries(npr_control_unit_tests
     PRIVATE
         Catch2::Catch2WithMain
+        prf::tinycbor
 )
 
 target_compile_options(npr_control_unit_tests

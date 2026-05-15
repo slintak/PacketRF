@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <cstring>
 
+#include <cbor.h>
+
 #include "crypto/ed25519.hpp"
 
 namespace prf::cose {
@@ -15,19 +17,16 @@ using prf::crypto::KeyId;
 
 namespace {
 
-constexpr uint8_t kMajorUnsigned = 0u;
-constexpr uint8_t kMajorNegative = 1u;
-constexpr uint8_t kMajorBytes = 2u;
-constexpr uint8_t kMajorText = 3u;
-constexpr uint8_t kMajorArray = 4u;
-constexpr uint8_t kMajorMap = 5u;
-
 constexpr uint64_t kCoseHeaderAlg = 1u;
 constexpr uint64_t kCoseHeaderContentType = 3u;
 constexpr uint64_t kCoseHeaderKid = 4u;
 
 constexpr size_t kSignatureSize = prf::crypto::Ed25519Signature{}.size();
 constexpr size_t kMaxProtectedHeadersBytes = 192u;
+
+bool ok(const CborError err) {
+    return err == CborNoError;
+}
 
 size_t encoded_uint_size(const uint64_t value) {
     if (value <= 23u) {
@@ -51,161 +50,73 @@ size_t cose_sign1_envelope_size(const size_t protected_headers_size, const size_
            encoded_bstr_size(kSignatureSize);
 }
 
-bool append_raw(const std::span<uint8_t> out, size_t* const cursor, const std::span<const uint8_t> bytes) {
-    if (cursor == nullptr || *cursor > out.size() || out.size() - *cursor < bytes.size()) {
-        return false;
-    }
-    std::memcpy(out.data() + *cursor, bytes.data(), bytes.size());
-    *cursor += bytes.size();
-    return true;
-}
-
-bool append_uint(const std::span<uint8_t> out, size_t* const cursor, const uint8_t major, const uint64_t value) {
-    if (cursor == nullptr) {
-        return false;
-    }
-    if (value <= 23u) {
-        const uint8_t byte = static_cast<uint8_t>((major << 5) | static_cast<uint8_t>(value));
-        return append_raw(out, cursor, std::span<const uint8_t>(&byte, 1u));
-    }
-
-    std::array<uint8_t, 5> encoded{};
-    size_t count = 0u;
-    if (value <= 0xFFu) {
-        encoded[count++] = static_cast<uint8_t>((major << 5) | 24u);
-        encoded[count++] = static_cast<uint8_t>(value);
-    } else if (value <= 0xFFFFu) {
-        encoded[count++] = static_cast<uint8_t>((major << 5) | 25u);
-        encoded[count++] = static_cast<uint8_t>((value >> 8) & 0xFFu);
-        encoded[count++] = static_cast<uint8_t>(value & 0xFFu);
-    } else {
-        encoded[count++] = static_cast<uint8_t>((major << 5) | 26u);
-        encoded[count++] = static_cast<uint8_t>((value >> 24) & 0xFFu);
-        encoded[count++] = static_cast<uint8_t>((value >> 16) & 0xFFu);
-        encoded[count++] = static_cast<uint8_t>((value >> 8) & 0xFFu);
-        encoded[count++] = static_cast<uint8_t>(value & 0xFFu);
-    }
-    return append_raw(out, cursor, std::span<const uint8_t>(encoded.data(), count));
-}
-
-bool append_negative_i64(const std::span<uint8_t> out, size_t* const cursor, const int64_t value) {
-    if (value >= 0) {
-        return false;
-    }
-    return append_uint(out, cursor, kMajorNegative, static_cast<uint64_t>(-1 - value));
-}
-
-bool append_bstr(const std::span<uint8_t> out, size_t* const cursor, const std::span<const uint8_t> bytes) {
-    return append_uint(out, cursor, kMajorBytes, bytes.size()) && append_raw(out, cursor, bytes);
-}
-
-bool append_tstr(const std::span<uint8_t> out, size_t* const cursor, const std::span<const uint8_t> text) {
-    return append_uint(out, cursor, kMajorText, text.size()) && append_raw(out, cursor, text);
-}
-
-bool read_u64(
-    const std::span<const uint8_t> in,
-    size_t* const cursor,
-    const uint8_t additional,
-    uint64_t* const out_value
-) {
-    if (cursor == nullptr || out_value == nullptr) {
-        return false;
-    }
-    if (additional <= 23u) {
-        *out_value = additional;
-        return true;
-    }
-    if (additional == 24u) {
-        if (*cursor >= in.size()) {
-            return false;
-        }
-        *out_value = in[*cursor];
-        *cursor += 1u;
-        return true;
-    }
-    if (additional == 25u) {
-        if (*cursor + 1u >= in.size()) {
-            return false;
-        }
-        *out_value = (static_cast<uint64_t>(in[*cursor]) << 8) | static_cast<uint64_t>(in[*cursor + 1u]);
-        *cursor += 2u;
-        return true;
-    }
-    if (additional == 26u) {
-        if (*cursor + 3u >= in.size()) {
-            return false;
-        }
-        *out_value = (static_cast<uint64_t>(in[*cursor]) << 24) | (static_cast<uint64_t>(in[*cursor + 1u]) << 16) |
-                     (static_cast<uint64_t>(in[*cursor + 2u]) << 8) | static_cast<uint64_t>(in[*cursor + 3u]);
-        *cursor += 4u;
-        return true;
-    }
-    return false;
-}
-
-bool read_head(
-    const std::span<const uint8_t> in,
-    size_t* const cursor,
-    uint8_t* const out_major,
-    uint8_t* const out_additional
-) {
-    if (cursor == nullptr || out_major == nullptr || out_additional == nullptr || *cursor >= in.size()) {
-        return false;
-    }
-    const uint8_t head = in[*cursor];
-    *cursor += 1u;
-    *out_major = static_cast<uint8_t>(head >> 5);
-    *out_additional = static_cast<uint8_t>(head & 0x1Fu);
-    return true;
-}
-
-bool read_bstr_view(
-    const std::span<const uint8_t> in,
-    size_t* const cursor,
+bool copy_bstr_view(
+    CborValue* const value,
+    const uint8_t* const bytes_end,
     std::span<const uint8_t>* const out_bytes
 ) {
-    if (cursor == nullptr || out_bytes == nullptr) {
+    if (value == nullptr || out_bytes == nullptr || bytes_end == nullptr || !cbor_value_is_valid(value) ||
+        cbor_value_get_type(value) != CborByteStringType || !cbor_value_is_length_known(value)) {
         return false;
     }
-    uint8_t major = 0u;
-    uint8_t additional = 0u;
-    if (!read_head(in, cursor, &major, &additional) || major != kMajorBytes) {
+
+    size_t payload_size = 0u;
+    if (!ok(cbor_value_calculate_string_length(value, &payload_size))) {
         return false;
     }
-    uint64_t size = 0u;
-    if (!read_u64(in, cursor, additional, &size) || size > in.size() || *cursor + size > in.size()) {
+
+    const uint8_t* const item_begin = cbor_value_get_next_byte(value);
+    if (item_begin == nullptr || item_begin > bytes_end) {
         return false;
     }
-    *out_bytes = in.subspan(*cursor, static_cast<size_t>(size));
-    *cursor += static_cast<size_t>(size);
+
+    CborValue next = *value;
+    size_t ignored_len = payload_size;
+    if (!ok(cbor_value_copy_byte_string(value, nullptr, &ignored_len, &next))) {
+        return false;
+    }
+
+    const uint8_t* const item_end = cbor_value_get_next_byte(&next);
+    if (item_end == nullptr || item_end < item_begin || item_end > bytes_end) {
+        return false;
+    }
+
+    const size_t item_size = static_cast<size_t>(item_end - item_begin);
+    if (payload_size > item_size) {
+        return false;
+    }
+
+    *out_bytes = std::span<const uint8_t>(item_end - payload_size, payload_size);
+    *value = next;
     return true;
 }
 
-bool skip_empty_map(const std::span<const uint8_t> in, size_t* const cursor) {
-    uint8_t major = 0u;
-    uint8_t additional = 0u;
-    if (!read_head(in, cursor, &major, &additional) || major != kMajorMap) {
+bool parse_unsigned_value(CborValue* const value, uint64_t* const out) {
+    if (value == nullptr || out == nullptr || !cbor_value_is_valid(value) || cbor_value_get_type(value) != CborIntegerType ||
+        cbor_value_is_negative_integer(value)) {
         return false;
     }
-    uint64_t len = 0u;
-    return read_u64(in, cursor, additional, &len) && len == 0u;
+    return ok(cbor_value_get_uint64(value, out));
 }
 
 bool decode_protected_headers(const std::span<const uint8_t> bytes, CoseSign1View* const out_view) {
     if (out_view == nullptr) {
         return false;
     }
-
-    size_t cursor = 0u;
-    uint8_t major = 0u;
-    uint8_t additional = 0u;
-    if (!read_head(bytes, &cursor, &major, &additional) || major != kMajorMap) {
+    CborParser parser{};
+    CborValue map_value{};
+    if (!ok(cbor_parser_init(bytes.data(), bytes.size(), 0, &parser, &map_value)) || !ok(cbor_value_validate_basic(&map_value)) ||
+        cbor_value_get_type(&map_value) != CborMapType || !cbor_value_is_length_known(&map_value)) {
         return false;
     }
 
-    uint64_t entry_count = 0u;
-    if (!read_u64(bytes, &cursor, additional, &entry_count) || entry_count < 2u || entry_count > 6u) {
+    size_t entry_count = 0u;
+    if (!ok(cbor_value_get_map_length(&map_value, &entry_count)) || entry_count < 2u || entry_count > 6u) {
+        return false;
+    }
+
+    CborValue it{};
+    if (!ok(cbor_value_enter_container(&map_value, &it))) {
         return false;
     }
 
@@ -223,33 +134,36 @@ bool decode_protected_headers(const std::span<const uint8_t> bytes, CoseSign1Vie
     out_view->has_bootstrap_code = false;
     out_view->bootstrap_code = 0u;
 
-    for (uint64_t i = 0u; i < entry_count; ++i) {
-        if (!read_head(bytes, &cursor, &major, &additional) || major != kMajorUnsigned) {
+    for (size_t i = 0u; i < entry_count; ++i) {
+        if (cbor_value_at_end(&it)) {
             return false;
         }
         uint64_t label = 0u;
-        if (!read_u64(bytes, &cursor, additional, &label)) {
+        if (!parse_unsigned_value(&it, &label) || !ok(cbor_value_advance(&it))) {
+            return false;
+        }
+        if (cbor_value_at_end(&it)) {
             return false;
         }
 
         switch (label) {
             case kCoseHeaderAlg: {
-                if (seen_alg || !read_head(bytes, &cursor, &major, &additional) || major != kMajorNegative) {
+                if (seen_alg || cbor_value_get_type(&it) != CborIntegerType || !cbor_value_is_negative_integer(&it)) {
                     return false;
                 }
-                uint64_t encoded = 0u;
-                if (!read_u64(bytes, &cursor, additional, &encoded) || static_cast<int64_t>(-1 - encoded) != kCoseAlgEdDSA) {
+                int64_t alg = 0;
+                if (!ok(cbor_value_get_int64_checked(&it, &alg)) || alg != kCoseAlgEdDSA || !ok(cbor_value_advance(&it))) {
                     return false;
                 }
                 seen_alg = true;
                 break;
             }
             case kCoseHeaderContentType: {
-                if (seen_content_format || !read_head(bytes, &cursor, &major, &additional) || major != kMajorUnsigned) {
+                if (seen_content_format) {
                     return false;
                 }
                 uint64_t cf = 0u;
-                if (!read_u64(bytes, &cursor, additional, &cf) || cf > 0xFFFFu) {
+                if (!parse_unsigned_value(&it, &cf) || cf > 0xFFFFu || !ok(cbor_value_advance(&it))) {
                     return false;
                 }
                 out_view->has_content_format = true;
@@ -258,25 +172,26 @@ bool decode_protected_headers(const std::span<const uint8_t> bytes, CoseSign1Vie
                 break;
             }
             case kCoseHeaderKid: {
-                if (seen_kid || !read_bstr_view(bytes, &cursor, &out_view->key_id) || out_view->key_id.empty()) {
+                if (seen_kid || !copy_bstr_view(&it, bytes.data() + bytes.size(), &out_view->key_id) || out_view->key_id.empty()) {
                     return false;
                 }
                 seen_kid = true;
                 break;
             }
             case kPacketRfHeaderNonce: {
-                if (seen_nonce || !read_bstr_view(bytes, &cursor, &out_view->nonce) || out_view->nonce.size() != kPacketRfNonceSize) {
+                if (seen_nonce || !copy_bstr_view(&it, bytes.data() + bytes.size(), &out_view->nonce) ||
+                    out_view->nonce.size() != kPacketRfNonceSize) {
                     return false;
                 }
                 seen_nonce = true;
                 break;
             }
             case kPacketRfHeaderBootstrapCode: {
-                if (seen_bootstrap_code || !read_head(bytes, &cursor, &major, &additional) || major != kMajorUnsigned) {
+                if (seen_bootstrap_code) {
                     return false;
                 }
                 uint64_t code = 0u;
-                if (!read_u64(bytes, &cursor, additional, &code) || code > 15u) {
+                if (!parse_unsigned_value(&it, &code) || code > 15u || !ok(cbor_value_advance(&it))) {
                     return false;
                 }
                 out_view->has_bootstrap_code = true;
@@ -285,7 +200,7 @@ bool decode_protected_headers(const std::span<const uint8_t> bytes, CoseSign1Vie
                 break;
             }
             case kPacketRfHeaderBootstrapKey: {
-                if (seen_bootstrap_key || !read_bstr_view(bytes, &cursor, &out_view->bootstrap_key) ||
+                if (seen_bootstrap_key || !copy_bstr_view(&it, bytes.data() + bytes.size(), &out_view->bootstrap_key) ||
                     out_view->bootstrap_key.size() != Ed25519PublicKey{}.size()) {
                     return false;
                 }
@@ -296,8 +211,14 @@ bool decode_protected_headers(const std::span<const uint8_t> bytes, CoseSign1Vie
                 return false;
         }
     }
-
-    return cursor == bytes.size() && seen_alg && seen_kid;
+    if (!cbor_value_at_end(&it)) {
+        return false;
+    }
+    if (!ok(cbor_value_leave_container(&map_value, &it)) ||
+        cbor_value_get_next_byte(&map_value) != bytes.data() + bytes.size()) {
+        return false;
+    }
+    return seen_alg && seen_kid;
 }
 
 bool copy_signature(const std::span<const uint8_t> bytes, Ed25519Signature* const out_signature) {
@@ -319,41 +240,78 @@ bool encode_protected_headers_into(
     if (out_bytes == nullptr || key_id.empty()) {
         return false;
     }
-    const uint64_t entry_count = 2u +
+    const size_t entry_count = 2u +
         (has_content_format ? 1u : 0u) +
         (!auth_headers.nonce.empty() ? 1u : 0u) +
         (auth_headers.has_bootstrap_code ? 1u : 0u) +
         (!auth_headers.bootstrap_key.empty() ? 1u : 0u);
-    size_t used = 0u;
-    if (!append_uint(out_buffer, &used, kMajorMap, entry_count) ||
-        !append_uint(out_buffer, &used, kMajorUnsigned, kCoseHeaderAlg) ||
-        !append_negative_i64(out_buffer, &used, kCoseAlgEdDSA)) {
+
+    CborEncoder root{};
+    CborEncoder map{};
+    cbor_encoder_init(&root, out_buffer.data(), out_buffer.size(), 0);
+    if (!ok(cbor_encoder_create_map(&root, &map, entry_count)) || !ok(cbor_encode_uint(&map, kCoseHeaderAlg)) ||
+        !ok(cbor_encode_int(&map, kCoseAlgEdDSA))) {
         return false;
     }
+
     if (has_content_format &&
-        (!append_uint(out_buffer, &used, kMajorUnsigned, kCoseHeaderContentType) ||
-         !append_uint(out_buffer, &used, kMajorUnsigned, content_format))) {
+        (!ok(cbor_encode_uint(&map, kCoseHeaderContentType)) || !ok(cbor_encode_uint(&map, content_format)))) {
         return false;
     }
-    if (!append_uint(out_buffer, &used, kMajorUnsigned, kCoseHeaderKid) || !append_bstr(out_buffer, &used, key_id)) {
+    if (!ok(cbor_encode_uint(&map, kCoseHeaderKid)) ||
+        !ok(cbor_encode_byte_string(&map, key_id.data(), key_id.size()))) {
         return false;
     }
+
     if (!auth_headers.nonce.empty() &&
-        (!append_uint(out_buffer, &used, kMajorUnsigned, kPacketRfHeaderNonce) ||
-         !append_bstr(out_buffer, &used, auth_headers.nonce))) {
+        (!ok(cbor_encode_uint(&map, kPacketRfHeaderNonce)) ||
+         !ok(cbor_encode_byte_string(&map, auth_headers.nonce.data(), auth_headers.nonce.size())))) {
         return false;
     }
+
     if (auth_headers.has_bootstrap_code &&
-        (!append_uint(out_buffer, &used, kMajorUnsigned, kPacketRfHeaderBootstrapCode) ||
-         !append_uint(out_buffer, &used, kMajorUnsigned, auth_headers.bootstrap_code))) {
+        (!ok(cbor_encode_uint(&map, kPacketRfHeaderBootstrapCode)) ||
+         !ok(cbor_encode_uint(&map, auth_headers.bootstrap_code)))) {
         return false;
     }
+
     if (!auth_headers.bootstrap_key.empty() &&
-        (!append_uint(out_buffer, &used, kMajorUnsigned, kPacketRfHeaderBootstrapKey) ||
-         !append_bstr(out_buffer, &used, auth_headers.bootstrap_key))) {
+        (!ok(cbor_encode_uint(&map, kPacketRfHeaderBootstrapKey)) ||
+         !ok(cbor_encode_byte_string(&map, auth_headers.bootstrap_key.data(), auth_headers.bootstrap_key.size())))) {
         return false;
     }
-    *out_bytes = out_buffer.first(used);
+
+    if (!ok(cbor_encoder_close_container_checked(&root, &map))) {
+        return false;
+    }
+
+    *out_bytes = out_buffer.first(cbor_encoder_get_buffer_size(&root, out_buffer.data()));
+    return true;
+}
+
+bool encode_cose_sign1_envelope_into(
+    const std::span<const uint8_t> protected_headers,
+    const std::span<const uint8_t> payload,
+    const Ed25519Signature& signature,
+    const std::span<uint8_t> out_buffer,
+    std::span<const uint8_t>* const out_bytes
+) {
+    if (out_bytes == nullptr) {
+        return false;
+    }
+    CborEncoder root{};
+    CborEncoder array{};
+    CborEncoder unprotected{};
+    cbor_encoder_init(&root, out_buffer.data(), out_buffer.size(), 0);
+    if (!ok(cbor_encoder_create_array(&root, &array, 4u)) ||
+        !ok(cbor_encode_byte_string(&array, protected_headers.data(), protected_headers.size())) ||
+        !ok(cbor_encoder_create_map(&array, &unprotected, 0u)) || !ok(cbor_encoder_close_container_checked(&array, &unprotected)) ||
+        !ok(cbor_encode_byte_string(&array, payload.data(), payload.size())) ||
+        !ok(cbor_encode_byte_string(&array, signature.data(), signature.size())) ||
+        !ok(cbor_encoder_close_container_checked(&root, &array))) {
+        return false;
+    }
+    *out_bytes = out_buffer.first(cbor_encoder_get_buffer_size(&root, out_buffer.data()));
     return true;
 }
 
@@ -368,14 +326,18 @@ bool cose_sign1_tbs_into(
     if (out_bytes == nullptr) {
         return false;
     }
-    size_t used = 0u;
-    constexpr std::array<uint8_t, 10> kSignature1 = {'S', 'i', 'g', 'n', 'a', 't', 'u', 'r', 'e', '1'};
-    if (!append_uint(scratch, &used, kMajorArray, 4u) || !append_tstr(scratch, &used, kSignature1) ||
-        !append_bstr(scratch, &used, protected_headers) || !append_bstr(scratch, &used, {}) ||
-        !append_bstr(scratch, &used, payload)) {
+
+    CborEncoder root{};
+    CborEncoder array{};
+    cbor_encoder_init(&root, scratch.data(), scratch.size(), 0);
+    if (!ok(cbor_encoder_create_array(&root, &array, 4u)) || !ok(cbor_encode_text_stringz(&array, "Signature1")) ||
+        !ok(cbor_encode_byte_string(&array, protected_headers.data(), protected_headers.size())) ||
+        !ok(cbor_encode_byte_string(&array, nullptr, 0u)) ||
+        !ok(cbor_encode_byte_string(&array, payload.data(), payload.size())) ||
+        !ok(cbor_encoder_close_container_checked(&root, &array))) {
         return false;
     }
-    *out_bytes = scratch.first(used);
+    *out_bytes = scratch.first(cbor_encoder_get_buffer_size(&root, scratch.data()));
     return true;
 }
 
@@ -399,14 +361,7 @@ bool cose_sign1_encode_into(
         return false;
     }
 
-    size_t used = 0u;
-    if (!append_uint(out_buffer, &used, kMajorArray, 4u) || !append_bstr(out_buffer, &used, protected_headers) ||
-        !append_uint(out_buffer, &used, kMajorMap, 0u) || !append_bstr(out_buffer, &used, payload) ||
-        !append_bstr(out_buffer, &used, signature)) {
-        return false;
-    }
-    *out_bytes = out_buffer.first(used);
-    return true;
+    return encode_cose_sign1_envelope_into(protected_headers, payload, signature, out_buffer, out_bytes);
 }
 
 bool cose_sign1_decode_view(const std::span<const uint8_t> bytes, CoseSign1View* const out_view) {
@@ -415,15 +370,41 @@ bool cose_sign1_decode_view(const std::span<const uint8_t> bytes, CoseSign1View*
     }
     *out_view = CoseSign1View{};
 
-    size_t cursor = 0u;
-    uint8_t major = 0u;
-    uint8_t additional = 0u;
-    if (!read_head(bytes, &cursor, &major, &additional) || major != kMajorArray || additional != 4u) {
+    CborParser parser{};
+    CborValue array_value{};
+    if (!ok(cbor_parser_init(bytes.data(), bytes.size(), 0, &parser, &array_value)) || !ok(cbor_value_validate_basic(&array_value)) ||
+        cbor_value_get_type(&array_value) != CborArrayType || !cbor_value_is_length_known(&array_value)) {
         return false;
     }
-    if (!read_bstr_view(bytes, &cursor, &out_view->protected_headers) || !skip_empty_map(bytes, &cursor) ||
-        !read_bstr_view(bytes, &cursor, &out_view->payload) || !read_bstr_view(bytes, &cursor, &out_view->signature) ||
-        out_view->signature.size() != kSignatureSize || cursor != bytes.size()) {
+    size_t item_count = 0u;
+    if (!ok(cbor_value_get_array_length(&array_value, &item_count)) || item_count != 4u) {
+        return false;
+    }
+    CborValue it{};
+    if (!ok(cbor_value_enter_container(&array_value, &it))) {
+        return false;
+    }
+
+    if (!copy_bstr_view(&it, bytes.data() + bytes.size(), &out_view->protected_headers)) {
+        return false;
+    }
+
+    if (cbor_value_at_end(&it) || cbor_value_get_type(&it) != CborMapType || !cbor_value_is_length_known(&it)) {
+        return false;
+    }
+    size_t unprotected_count = 0u;
+    if (!ok(cbor_value_get_map_length(&it, &unprotected_count)) || unprotected_count != 0u || !ok(cbor_value_advance(&it))) {
+        return false;
+    }
+
+    if (cbor_value_at_end(&it) || !copy_bstr_view(&it, bytes.data() + bytes.size(), &out_view->payload)) {
+        return false;
+    }
+    if (cbor_value_at_end(&it) || !copy_bstr_view(&it, bytes.data() + bytes.size(), &out_view->signature)) {
+        return false;
+    }
+    if (out_view->signature.size() != kSignatureSize || !cbor_value_at_end(&it) || !ok(cbor_value_leave_container(&array_value, &it)) ||
+        cbor_value_get_next_byte(&array_value) != bytes.data() + bytes.size()) {
         return false;
     }
     return decode_protected_headers(out_view->protected_headers, out_view);
@@ -540,18 +521,12 @@ bool cose_sign1_sign_into(
         std::memcpy(tx_buffer.data() + payload_offset, payload.data(), payload.size());
     }
 
-    size_t used = 0u;
-    if (!append_uint(tx_buffer, &used, kMajorArray, 4u) || !append_bstr(tx_buffer, &used, protected_headers) ||
-        !append_uint(tx_buffer, &used, kMajorMap, 0u) || !append_uint(tx_buffer, &used, kMajorBytes, payload.size())) {
-        return false;
-    }
-    used += payload.size();
-    if (!append_bstr(tx_buffer, &used, signature)) {
-        return false;
+    std::span<const uint8_t> payload_to_encode = payload;
+    if (payload_in_tx) {
+        payload_to_encode = tx_buffer.subspan(payload_offset, payload.size());
     }
 
-    *out_bytes = tx_buffer.first(used);
-    return true;
+    return encode_cose_sign1_envelope_into(protected_headers, payload_to_encode, signature, tx_buffer, out_bytes);
 }
 
 }  // namespace prf::cose

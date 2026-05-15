@@ -7,7 +7,6 @@
 #include <utility>
 #include <vector>
 
-#include "cbor/cbor.hpp"
 #include "config/config_value.hpp"
 #include "control/errors.hpp"
 #include "control/limits.hpp"
@@ -15,53 +14,6 @@
 #include "control/response_writer.hpp"
 
 namespace prf::control {
-
-/// Converts a decoded CBOR scalar into the matching config storage value.
-inline bool cbor_to_config_value(
-    const prf::cbor::Value& in,
-    const prf::config::SectionKeySpec* const key_spec,
-    prf::config::ConfigValue* const out
-) {
-    if (out == nullptr) {
-        return false;
-    }
-    if (key_spec != nullptr && key_spec->schema_type == prf::config::ConfigSchemaType::Ip4) {
-        uint64_t raw = 0u;
-        if (in.as_uint64(&raw) && raw <= 0xFFFFFFFFu) {
-            *out = prf::config::ConfigValue(raw);
-            return true;
-        }
-        return false;
-    }
-
-    bool b = false;
-    int64_t i = 0;
-    uint64_t u = 0;
-    double d = 0.0;
-    std::string s{};
-    std::vector<uint8_t> bytes{};
-
-    switch (in.type()) {
-        case prf::cbor::ValueType::Bool:
-            return in.as_bool(&b) ? ((*out = prf::config::ConfigValue(b)), true) : false;
-        case prf::cbor::ValueType::Int64:
-            return in.as_int64(&i) ? ((*out = prf::config::ConfigValue(i)), true) : false;
-        case prf::cbor::ValueType::UInt64:
-            return in.as_uint64(&u) ? ((*out = prf::config::ConfigValue(u)), true) : false;
-        case prf::cbor::ValueType::Double:
-            return in.as_double(&d) ? ((*out = prf::config::ConfigValue(d)), true) : false;
-        case prf::cbor::ValueType::String:
-            return in.as_string(&s) ? ((*out = prf::config::ConfigValue(std::move(s))), true) : false;
-        case prf::cbor::ValueType::Bytes:
-            return in.as_bytes(&bytes) ? ((*out = prf::config::ConfigValue(std::move(bytes))), true) : false;
-        default:
-            return false;
-    }
-}
-
-inline bool cbor_to_config_value(const prf::cbor::Value& in, prf::config::ConfigValue* const out) {
-    return cbor_to_config_value(in, nullptr, out);
-}
 
 /// Converts a borrowed request scalar into the matching config storage value.
 ///
@@ -145,69 +97,6 @@ inline bool request_to_config_value(
 
 inline bool request_to_config_value(const prf::control::RequestValueView& in, prf::config::ConfigValue* const out) {
     return request_to_config_value(in, nullptr, out);
-}
-
-/// Converts a stored config value into a CBOR value for control replies.
-inline bool config_to_cbor_value(
-    const prf::config::ConfigValue& in,
-    const prf::config::SectionKeySpec* const key_spec,
-    prf::cbor::Value* const out
-) {
-    if (out == nullptr) {
-        return false;
-    }
-    if (key_spec != nullptr && key_spec->schema_type == prf::config::ConfigSchemaType::Ip4) {
-        uint64_t raw = 0u;
-        return in.as_uint64(&raw) && raw <= 0xFFFFFFFFu ? ((*out = prf::cbor::Value(raw)), true) : false;
-    }
-
-    bool b = false;
-    int64_t i = 0;
-    uint64_t u = 0;
-    double d = 0.0;
-    std::string s{};
-    std::vector<uint8_t> bytes{};
-
-    switch (in.type()) {
-        case prf::config::ConfigValueType::Bool:
-            return in.as_bool(&b) ? ((*out = prf::cbor::Value(b)), true) : false;
-        case prf::config::ConfigValueType::Int64:
-            return in.as_int64(&i) ? ((*out = prf::cbor::Value(i)), true) : false;
-        case prf::config::ConfigValueType::UInt64:
-            return in.as_uint64(&u) ? ((*out = prf::cbor::Value(u)), true) : false;
-        case prf::config::ConfigValueType::Double:
-            return in.as_double(&d) ? ((*out = prf::cbor::Value(d)), true) : false;
-        case prf::config::ConfigValueType::String:
-            return in.as_string(&s) ? ((*out = prf::cbor::Value(std::move(s))), true) : false;
-        case prf::config::ConfigValueType::Bytes:
-            return in.as_bytes(&bytes) ? ((*out = prf::cbor::Value(std::move(bytes))), true) : false;
-        default:
-            return false;
-    }
-}
-
-inline bool config_to_cbor_value(const prf::config::ConfigValue& in, prf::cbor::Value* const out) {
-    return config_to_cbor_value(in, nullptr, out);
-}
-
-/// Encodes the current committed view of a config section into a flat CBOR map.
-template <typename Section>
-inline bool encode_section(const Section& section, prf::cbor::StringKeyValueMap* const out) {
-    if (out == nullptr) {
-        return false;
-    }
-    for (const auto& key_spec : section.raw_view().key_specs()) {
-        prf::config::ConfigValue config_value{};
-        if (!section.raw_view().get_value(key_spec.key, &config_value)) {
-            continue;
-        }
-        prf::cbor::Value value{};
-        if (!config_to_cbor_value(config_value, &key_spec, &value)) {
-            continue;
-        }
-        out->emplace_back(std::string(key_spec.key), std::move(value));
-    }
-    return true;
 }
 
 /// Encodes section values into currently-open wire map (`key -> scalar`).
